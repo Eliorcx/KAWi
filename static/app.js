@@ -6,191 +6,94 @@
 
     const state = {
         user: null,
-        dashboard: {
-            configured: false,
-            title: "",
-            theme: "violet",
-            sections: []
-        },
+        dashboard: { configured: false, title: "", theme: "violet", sections: [] },
         messages: [],
         activeSectionId: null,
         selectedImage: null,
         busy: false
     };
 
-    const elements = {
-        loader: $("loader"),
-        authScreen: $("auth-screen"),
-        workspace: $("workspace"),
-        loginPanel: $("login-panel"),
-        registerPanel: $("register-panel"),
-        loginForm: $("login-form"),
-        registerForm: $("register-form"),
-        authMessage: $("auth-message"),
-        chatPage: $("chat-page"),
-        sectionPage: $("section-page"),
-        chatMessages: $("chat-messages"),
-        welcomeScreen: $("welcome-screen"),
-        messageForm: $("message-form"),
-        messageInput: $("message-input"),
-        sendButton: $("send-button"),
-        uploadButton: $("upload-button"),
-        imageInput: $("image-input"),
-        imagePreview: $("selected-image-preview"),
-        previewImage: $("preview-image"),
-        removeImage: $("remove-image"),
-        sectionNavigation: $("section-navigation"),
-        sectionHeading: $("section-heading"),
-        sectionContent: $("section-content"),
-        pageTitle: $("page-title"),
-        toast: $("toast"),
-        sidebar: $("sidebar"),
-        accountName: $("account-name"),
-        accountUsername: $("account-username"),
-        accountAvatar: $("account-avatar")
+    const el = {
+        loader: $("loader"), authScreen: $("auth-screen"), workspace: $("workspace"),
+        loginPanel: $("login-panel"), registerPanel: $("register-panel"),
+        loginForm: $("login-form"), registerForm: $("register-form"),
+        authMessage: $("auth-message"), chatPage: $("chat-page"), sectionPage: $("section-page"),
+        chatMessages: $("chat-messages"), welcomeScreen: $("welcome-screen"),
+        messageForm: $("message-form"), messageInput: $("message-input"),
+        sendButton: $("send-button"), uploadButton: $("upload-button"),
+        imageInput: $("image-input"), imagePreview: $("selected-image-preview"),
+        previewImage: $("preview-image"), removeImage: $("remove-image"),
+        sectionNavigation: $("section-navigation"), sectionHeading: $("section-heading"),
+        sectionContent: $("section-content"), pageTitle: $("page-title"),
+        toast: $("toast"), sidebar: $("sidebar"), accountName: $("account-name"),
+        accountUsername: $("account-username"), accountAvatar: $("account-avatar")
     };
-
-    function escapeHTML(value) {
-        return String(value ?? "").replace(
-            /[&<>"']/g,
-            (character) => ({
-                "&": "&amp;",
-                "<": "&lt;",
-                ">": "&gt;",
-                '"': "&quot;",
-                "'": "&#039;"
-            })[character]
-        );
-    }
 
     async function api(url, options = {}) {
         const response = await fetch(url, {
             credentials: "same-origin",
             ...options,
             headers: {
-                ...(options.body instanceof FormData
-                    ? {}
-                    : { "Content-Type": "application/json" }),
+                ...(options.body instanceof FormData ? {} : { "Content-Type": "application/json" }),
                 ...(options.headers || {})
             }
         });
-
         let data;
-
-        try {
-            data = await response.json();
-        } catch {
-            throw new Error("The server returned an invalid response.");
-        }
-
-        if (!response.ok) {
-            throw new Error(data.error || "Something went wrong.");
-        }
-
+        try { data = await response.json(); }
+        catch { throw new Error("The server returned an invalid response."); }
+        if (!response.ok) throw new Error(data.error || "Something went wrong.");
         return data;
     }
 
     function toast(message) {
-        elements.toast.textContent = message;
-        elements.toast.classList.remove("hidden");
-
+        el.toast.textContent = message;
+        el.toast.classList.remove("hidden");
         clearTimeout(toast.timer);
-
-        toast.timer = setTimeout(() => {
-            elements.toast.classList.add("hidden");
-        }, 3000);
+        toast.timer = setTimeout(() => el.toast.classList.add("hidden"), 3000);
     }
 
     function showAuth() {
-        elements.loader.classList.add("hidden");
-        elements.workspace.classList.add("hidden");
-        elements.authScreen.classList.remove("hidden");
-    }
-
-    function showWorkspace() {
-        elements.loader.classList.add("hidden");
-        elements.authScreen.classList.add("hidden");
-        elements.workspace.classList.remove("hidden");
-
-        showChat(true);
-        renderNavigation();
-        updateAccount();
+        el.loader.classList.add("hidden");
+        el.workspace.classList.add("hidden");
+        el.authScreen.classList.remove("hidden");
     }
 
     function showChat(clearActive = false) {
-        if (clearActive) {
-            state.activeSectionId = null;
-        }
-
-        elements.chatPage.classList.remove("hidden");
-        elements.sectionPage.classList.add("hidden");
-        elements.pageTitle.textContent = "KAWI";
-
-        document.querySelectorAll(".nav-button").forEach(button => {
-            button.classList.remove("active");
-        });
-
+        if (clearActive) state.activeSectionId = null;
+        el.chatPage.classList.remove("hidden");
+        el.sectionPage.classList.add("hidden");
+        el.pageTitle.textContent = "KAWI";
+        document.querySelectorAll(".nav-button").forEach(b => b.classList.remove("active"));
         $("kawi-home").classList.add("active");
-
-        elements.sidebar.classList.remove("sidebar-open");
+        el.sidebar.classList.remove("sidebar-open");
     }
 
     function showSection(sectionId) {
-        const section = state.dashboard.sections.find(
-            item => item.id === sectionId
-        );
-
-        if (!section) {
-            showChat(true);
-            return;
-        }
-
+        const section = state.dashboard.sections.find(s => s.id === sectionId);
+        if (!section) return showChat(true);
         state.activeSectionId = section.id;
-
-        elements.chatPage.classList.add("hidden");
-        elements.sectionPage.classList.remove("hidden");
-
-        elements.sectionHeading.textContent = section.name;
-        elements.pageTitle.textContent = section.name;
-
+        el.chatPage.classList.add("hidden");
+        el.sectionPage.classList.remove("hidden");
+        el.sectionHeading.textContent = section.name;
+        el.pageTitle.textContent = section.name;
         renderSection(section);
-
-        document.querySelectorAll(".nav-button").forEach(button => {
-            button.classList.remove("active");
-        });
-
-        const navButton = document.querySelector(
-            `[data-section-id="${CSS.escape(section.id)}"]`
-        );
-
-        if (navButton) {
-            navButton.classList.add("active");
-        }
-
-        elements.sidebar.classList.remove("sidebar-open");
+        document.querySelectorAll(".nav-button").forEach(b => b.classList.remove("active"));
+        const nav = [...el.sectionNavigation.querySelectorAll("[data-section-id]")].find(b => b.dataset.sectionId === section.id);
+        if (nav) nav.classList.add("active");
+        el.sidebar.classList.remove("sidebar-open");
     }
 
     function updateAccount() {
         if (!state.user) return;
-
-        elements.accountName.textContent =
-            state.user.name || state.user.username;
-
-        elements.accountUsername.textContent =
-            "@" + state.user.username;
-
-        elements.accountAvatar.textContent =
-            (state.user.name || "K").charAt(0).toUpperCase();
+        el.accountName.textContent = state.user.name || state.user.username;
+        el.accountUsername.textContent = "@" + state.user.username;
+        el.accountAvatar.textContent = (state.user.name || "K").charAt(0).toUpperCase();
     }
 
     function renderNavigation() {
-        elements.sectionNavigation.innerHTML = "";
-
-        const sections = state.dashboard.sections || [];
-
-        sections.forEach(section => {
+        el.sectionNavigation.replaceChildren();
+        for (const section of state.dashboard.sections || []) {
             const button = document.createElement("button");
-
             button.type = "button";
             button.className = "nav-button section-nav-button";
             button.dataset.sectionId = section.id;
@@ -204,141 +107,90 @@
             label.textContent = section.name;
 
             button.append(icon, label);
+            button.addEventListener("click", () => showSection(section.id));
+            el.sectionNavigation.appendChild(button);
+        }
 
-            button.addEventListener("click", () => {
-                showSection(section.id);
-            });
-
-            elements.sectionNavigation.appendChild(button);
-        });
-
-        // If every section was deleted, return to KAWI.
-        if (
-            state.activeSectionId &&
-            !sections.some(
-                section => section.id === state.activeSectionId
-            )
-        ) {
+        if (state.activeSectionId && !state.dashboard.sections.some(s => s.id === state.activeSectionId)) {
             showChat(true);
         }
     }
 
     function renderSection(section) {
-        const content = elements.sectionContent;
+        el.sectionContent.replaceChildren();
 
-        // An empty section must be genuinely empty.
-        if (!section.widgets || section.widgets.length === 0) {
-            content.innerHTML = "";
-            return;
-        }
+        if (!Array.isArray(section.widgets) || section.widgets.length === 0) return;
 
-        content.innerHTML = section.widgets.map(widget => {
-            const title = widget.title
-                ? `<h3>${escapeHTML(widget.title)}</h3>`
-                : "";
+        for (const widget of section.widgets) {
+            const article = document.createElement("article");
+            article.className = "dashboard-widget";
 
-            const format = ["bold", "italic", "underline"].includes(
-                widget.format
-            ) ? widget.format : "";
-
-            const formattedContent = escapeHTML(
-                widget.content || widget.value || ""
-            );
-
-            const contentHTML = format
-                ? `<div class="widget-content ${format}">${formattedContent}</div>`
-                : `<div class="widget-content">${formattedContent}</div>`;
-
-            if (widget.type === "link") {
-                const url = String(widget.url || "");
-
-                if (!/^https?:\/\//i.test(url)) {
-                    return "";
-                }
-
-                return `
-                    <article class="dashboard-widget">
-                        ${title}
-                        ${contentHTML}
-                        <a href="${escapeHTML(url)}"
-                           target="_blank"
-                           rel="noopener noreferrer">
-                           ${escapeHTML(widget.content || "Open link")}
-                        </a>
-                    </article>
-                `;
+            if (widget.title) {
+                const heading = document.createElement("h3");
+                heading.textContent = widget.title;
+                article.appendChild(heading);
             }
 
             if (widget.type === "image") {
-                return `
-                    <article class="dashboard-widget">
-                        ${title}
-                        <img src="${escapeHTML(widget.content)}"
-                             alt="${escapeHTML(widget.title || "Section image")}"
-                             class="section-image">
-                    </article>
-                `;
+                const image = document.createElement("img");
+                image.className = "section-image";
+                image.src = widget.content || "";
+                image.alt = widget.title || "Section image";
+                article.appendChild(image);
+            } else {
+                const content = document.createElement(widget.type === "link" ? "p" : "div");
+                content.className = "widget-content";
+                content.textContent = widget.type === "stat"
+                    ? (widget.value || widget.content || "")
+                    : (widget.content || "");
+
+                if (["bold", "italic", "underline"].includes(widget.format)) {
+                    content.classList.add(widget.format);
+                }
+
+                article.appendChild(content);
+
+                if (widget.type === "link" && /^https?:\/\//i.test(widget.url || "")) {
+                    const link = document.createElement("a");
+                    link.href = widget.url;
+                    link.target = "_blank";
+                    link.rel = "noopener noreferrer";
+                    link.textContent = "Open link";
+                    article.appendChild(link);
+                }
             }
 
-            if (widget.type === "stat") {
-                return `
-                    <article class="dashboard-widget">
-                        ${title}
-                        <div class="widget-stat">
-                            ${escapeHTML(widget.value || widget.content)}
-                        </div>
-                    </article>
-                `;
-            }
-
-            return `
-                <article class="dashboard-widget">
-                    ${title}
-                    ${contentHTML}
-                </article>
-            `;
-        }).join("");
+            el.sectionContent.appendChild(article);
+        }
     }
 
     function renderMessages() {
-        elements.chatMessages.innerHTML = "";
+        el.chatMessages.replaceChildren();
 
-        const messages = state.messages || [];
-
-        if (messages.length === 0) {
-            elements.chatMessages.appendChild(
-                elements.welcomeScreen
-            );
-
-            elements.welcomeScreen.classList.remove("hidden");
+        if (!state.messages.length) {
+            el.chatMessages.appendChild(el.welcomeScreen);
+            el.welcomeScreen.classList.remove("hidden");
             return;
         }
 
-        messages.forEach(message => {
+        for (const message of state.messages) {
             const row = document.createElement("div");
-
-            row.className = `message-row ${
-                message.role === "user"
-                    ? "user-message"
-                    : "assistant-message"
-            }`;
+            row.className = "message-row " +
+                (message.role === "user" ? "user-message" : "assistant-message");
 
             const bubble = document.createElement("div");
             bubble.className = "message-bubble";
 
             const content = document.createElement("div");
             content.className = "message-text";
-
             content.textContent = message.content || "";
 
             bubble.appendChild(content);
             row.appendChild(bubble);
+            el.chatMessages.appendChild(row);
+        }
 
-            elements.chatMessages.appendChild(row);
-        });
-
-        elements.chatMessages.scrollTop =
-            elements.chatMessages.scrollHeight;
+        el.chatMessages.scrollTop = el.chatMessages.scrollHeight;
     }
 
     function updateDashboard(dashboard) {
@@ -348,21 +200,16 @@
             configured: Boolean(dashboard.configured),
             title: dashboard.title || "",
             theme: dashboard.theme || "violet",
-            sections: Array.isArray(dashboard.sections)
-                ? dashboard.sections
-                : []
+            sections: Array.isArray(dashboard.sections) ? dashboard.sections : []
         };
 
         renderNavigation();
 
         if (state.activeSectionId) {
-            const active = state.dashboard.sections.find(
-                section => section.id === state.activeSectionId
-            );
-
+            const active = state.dashboard.sections.find(s => s.id === state.activeSectionId);
             if (active) {
                 renderSection(active);
-                elements.sectionHeading.textContent = active.name;
+                el.sectionHeading.textContent = active.name;
             } else {
                 showChat(true);
             }
@@ -376,39 +223,35 @@
 
     function setBusy(value) {
         state.busy = value;
-        elements.sendButton.disabled = value;
-        elements.messageInput.disabled = value;
-        elements.uploadButton.disabled = value;
+        el.sendButton.disabled = value;
+        el.messageInput.disabled = value;
+        el.uploadButton.disabled = value;
+    }
+
+    function clearSelectedImage() {
+        state.selectedImage = null;
+        el.imageInput.value = "";
+        el.previewImage.removeAttribute("src");
+        el.imagePreview.classList.add("hidden");
     }
 
     async function sendMessage(event) {
         if (event) event.preventDefault();
-
         if (state.busy) return;
 
-        const message = elements.messageInput.value.trim();
+        const message = el.messageInput.value.trim();
         const image = state.selectedImage;
 
         if (!message && !image) return;
 
-        if (image) {
-            addMessage(
-                "user",
-                message || "Please inspect this image. [Image attached]"
-            );
-        } else {
-            addMessage("user", message);
-        }
+        addMessage("user", message || "Please inspect this image. [Image attached]");
+        el.messageInput.value = "";
+        el.messageInput.style.height = "auto";
 
-        elements.messageInput.value = "";
-        elements.messageInput.style.height = "auto";
-
-        const requestMessages = state.messages.map(item => ({
-            role: item.role,
-            content: item.content
+        const requestMessages = state.messages.map(m => ({
+            role: m.role,
+            content: m.content
         }));
-
-        const imageData = image || null;
 
         clearSelectedImage();
         setBusy(true);
@@ -419,104 +262,60 @@
                 body: JSON.stringify({
                     messages: requestMessages,
                     active_section_id: state.activeSectionId,
-                    image_data: imageData
+                    image_data: image || null
                 })
             });
 
-            if (result.reply) {
-                addMessage("assistant", result.reply);
-            }
+            state.messages = Array.isArray(result.messages)
+                ? result.messages
+                : state.messages;
 
-            if (result.messages) {
-                state.messages = result.messages;
-                renderMessages();
-            }
+            renderMessages();
 
-            if (result.dashboard) {
-                updateDashboard(result.dashboard);
-            }
-
+            if (result.dashboard) updateDashboard(result.dashboard);
         } catch (error) {
-            addMessage(
-                "assistant",
-                error.message || "I couldn't complete that request."
-            );
+            addMessage("assistant", error.message || "I couldn't complete that request.");
         } finally {
             setBusy(false);
-            elements.messageInput.focus();
+            el.messageInput.focus();
         }
-    }
-
-    function clearSelectedImage() {
-        state.selectedImage = null;
-
-        elements.imageInput.value = "";
-        elements.previewImage.src = "";
-        elements.imagePreview.classList.add("hidden");
     }
 
     function resizeImage(file) {
         return new Promise((resolve, reject) => {
             if (!file.type.match(/^image\/(jpeg|png|webp)$/)) {
-                reject(
-                    new Error("Choose a JPG, PNG or WEBP image.")
-                );
-                return;
+                return reject(new Error("Choose a JPG, PNG or WEBP image."));
             }
 
             if (file.size > 8 * 1024 * 1024) {
-                reject(
-                    new Error("Please choose an image smaller than 8 MB.")
-                );
-                return;
+                return reject(new Error("Please choose an image smaller than 8 MB."));
             }
 
             const reader = new FileReader();
 
+            reader.onerror = () => reject(new Error("Could not open that image."));
+
             reader.onload = () => {
                 const image = new Image();
 
+                image.onerror = () => reject(new Error("Could not read that image."));
+
                 image.onload = () => {
-                    const maxDimension = 1400;
-
-                    let width = image.width;
-                    let height = image.height;
-
-                    if (width > maxDimension || height > maxDimension) {
-                        const scale = Math.min(
-                            maxDimension / width,
-                            maxDimension / height
-                        );
-
-                        width = Math.round(width * scale);
-                        height = Math.round(height * scale);
-                    }
-
+                    const max = 1200;
+                    const scale = Math.min(1, max / Math.max(image.width, image.height));
                     const canvas = document.createElement("canvas");
 
-                    canvas.width = width;
-                    canvas.height = height;
+                    canvas.width = Math.max(1, Math.round(image.width * scale));
+                    canvas.height = Math.max(1, Math.round(image.height * scale));
 
-                    const context = canvas.getContext("2d");
-
-                    context.drawImage(
-                        image, 0, 0, width, height
+                    canvas.getContext("2d").drawImage(
+                        image, 0, 0, canvas.width, canvas.height
                     );
 
-                    resolve(
-                        canvas.toDataURL("image/jpeg", 0.78)
-                    );
-                };
-
-                image.onerror = () => {
-                    reject(new Error("Could not read that image."));
+                    resolve(canvas.toDataURL("image/jpeg", 0.68));
                 };
 
                 image.src = reader.result;
-            };
-
-            reader.onerror = () => {
-                reject(new Error("Could not open that image."));
             };
 
             reader.readAsDataURL(file);
@@ -524,18 +323,13 @@
     }
 
     async function handleImageSelection(event) {
-        const file = event.target.files?.[0];
-
+        const file = event.target.files && event.target.files[0];
         if (!file) return;
 
         try {
-            const imageData = await resizeImage(file);
-
-            state.selectedImage = imageData;
-
-            elements.previewImage.src = imageData;
-            elements.imagePreview.classList.remove("hidden");
-
+            state.selectedImage = await resizeImage(file);
+            el.previewImage.src = state.selectedImage;
+            el.imagePreview.classList.remove("hidden");
         } catch (error) {
             toast(error.message);
             clearSelectedImage();
@@ -546,10 +340,7 @@
         try {
             const result = await api("/api/me");
 
-            if (!result.authenticated) {
-                showAuth();
-                return;
-            }
+            if (!result.authenticated) return showAuth();
 
             state.user = {
                 name: result.name,
@@ -564,13 +355,16 @@
                 sections: []
             };
 
-            state.messages = Array.isArray(result.messages)
-                ? result.messages
-                : [];
+            state.messages = Array.isArray(result.messages) ? result.messages : [];
 
-            showWorkspace();
+            el.loader.classList.add("hidden");
+            el.authScreen.classList.add("hidden");
+            el.workspace.classList.remove("hidden");
+
+            showChat(true);
+            renderNavigation();
+            updateAccount();
             renderMessages();
-
         } catch (error) {
             showAuth();
             toast(error.message);
@@ -579,22 +373,15 @@
 
     function switchAuthPanel(panel) {
         const registering = panel === "register";
-
-        elements.loginPanel.classList.toggle(
-            "hidden", registering
-        );
-
-        elements.registerPanel.classList.toggle(
-            "hidden", !registering
-        );
-
-        elements.authMessage.textContent = "";
+        el.loginPanel.classList.toggle("hidden", registering);
+        el.registerPanel.classList.toggle("hidden", !registering);
+        el.authMessage.textContent = "";
     }
 
     async function handleLogin(event) {
         event.preventDefault();
 
-        const form = new FormData(elements.loginForm);
+        const form = new FormData(el.loginForm);
 
         try {
             const result = await api("/api/login", {
@@ -607,16 +394,15 @@
 
             toast(result.message || "Welcome back.");
             await loadUser();
-
         } catch (error) {
-            elements.authMessage.textContent = error.message;
+            el.authMessage.textContent = error.message;
         }
     }
 
     async function handleRegister(event) {
         event.preventDefault();
 
-        const form = new FormData(elements.registerForm);
+        const form = new FormData(el.registerForm);
 
         try {
             const result = await api("/api/register", {
@@ -631,9 +417,27 @@
 
             toast(result.message || "Account created.");
             await loadUser();
-
         } catch (error) {
-            elements.authMessage.textContent = error.message;
+            el.authMessage.textContent = error.message;
+        }
+    }
+
+    async function newChat() {
+        if (state.busy) return;
+
+        try {
+            await api("/api/new-chat", {
+                method: "POST",
+                body: JSON.stringify({})
+            });
+
+            state.messages = [];
+            state.activeSectionId = null;
+            renderMessages();
+            showChat(true);
+            el.messageInput.focus();
+        } catch (error) {
+            toast(error.message);
         }
     }
 
@@ -656,106 +460,48 @@
 
             clearSelectedImage();
             showAuth();
-
         } catch (error) {
             toast(error.message);
         }
     }
 
-    function newChat() {
-        state.activeSectionId = null;
-        state.messages = [];
-
-        renderMessages();
-        showChat(true);
-
-        elements.messageInput.focus();
-    }
-
     function bindEvents() {
-        elements.loginForm.addEventListener(
-            "submit", handleLogin
-        );
+        el.loginForm.addEventListener("submit", handleLogin);
+        el.registerForm.addEventListener("submit", handleRegister);
 
-        elements.registerForm.addEventListener(
-            "submit", handleRegister
-        );
+        $("show-register").addEventListener("click", () => switchAuthPanel("register"));
+        $("show-login").addEventListener("click", () => switchAuthPanel("login"));
 
-        $("show-register").addEventListener(
-            "click", () => switchAuthPanel("register")
-        );
+        el.messageForm.addEventListener("submit", sendMessage);
 
-        $("show-login").addEventListener(
-            "click", () => switchAuthPanel("login")
-        );
-
-        elements.messageForm.addEventListener(
-            "submit", sendMessage
-        );
-
-        elements.messageInput.addEventListener(
-            "keydown", event => {
-                if (
-                    event.key === "Enter" &&
-                    !event.shiftKey &&
-                    !event.isComposing
-                ) {
-                    event.preventDefault();
-                    sendMessage();
-                }
+        el.messageInput.addEventListener("keydown", event => {
+            if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
+                event.preventDefault();
+                sendMessage();
             }
+        });
+
+        el.messageInput.addEventListener("input", () => {
+            el.messageInput.style.height = "auto";
+            el.messageInput.style.height =
+                Math.min(el.messageInput.scrollHeight, 160) + "px";
+        });
+
+        el.uploadButton.addEventListener("click", () => el.imageInput.click());
+        el.imageInput.addEventListener("change", handleImageSelection);
+        el.removeImage.addEventListener("click", clearSelectedImage);
+
+        $("kawi-home").addEventListener("click", () => showChat(true));
+        $("brand-home").addEventListener("click", () => showChat(true));
+        $("new-chat").addEventListener("click", newChat);
+        $("logout-button").addEventListener("click", logout);
+
+        $("open-sidebar").addEventListener("click", () =>
+            el.sidebar.classList.add("sidebar-open")
         );
 
-        elements.messageInput.addEventListener(
-            "input", () => {
-                elements.messageInput.style.height = "auto";
-
-                elements.messageInput.style.height =
-                    Math.min(
-                        elements.messageInput.scrollHeight,
-                        160
-                    ) + "px";
-            }
-        );
-
-        elements.uploadButton.addEventListener(
-            "click", () => elements.imageInput.click()
-        );
-
-        elements.imageInput.addEventListener(
-            "change", handleImageSelection
-        );
-
-        elements.removeImage.addEventListener(
-            "click", clearSelectedImage
-        );
-
-        $("kawi-home").addEventListener(
-            "click", () => showChat(true)
-        );
-
-        $("brand-home").addEventListener(
-            "click", () => showChat(true)
-        );
-
-        $("new-chat").addEventListener(
-            "click", newChat
-        );
-
-        $("logout-button").addEventListener(
-            "click", logout
-        );
-
-        $("open-sidebar").addEventListener(
-            "click", () => {
-                elements.sidebar.classList.add("sidebar-open");
-            }
-        );
-
-        $("close-sidebar").addEventListener(
-            "click", () => {
-                elements.sidebar.classList.remove("sidebar-open");
-            }
+        $("close-sidebar").addEventListener("click", () =>
+            el.sidebar.classList.remove("sidebar-open")
         );
     }
 
@@ -765,5 +511,4 @@
     }
 
     initialize();
-
 })();
