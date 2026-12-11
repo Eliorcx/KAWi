@@ -10,183 +10,174 @@
 </head>
 <body>
     <div id="loader" class="loader-screen">
-        <div class="loader-logo">KAWI<span>.</span></div>
+        <div class="loader-logo">KA<span>WI</span></div>
         <div class="loader-ring"></div>
-        <p>Your space. Your ideas. Your KAWI.</p>
+        <p>Preparing your space...</p>
     </div>
 
     <div id="app" class="app-shell hidden">
         <header class="topbar">
-            <a class="brand" href="/">KAWI<span>.</span></a>
+            <a href="/" class="brand">KA<span>WI</span></a>
             <div class="top-actions">
                 <span id="header-user" class="header-user"></span>
-                <button id="logout-btn" class="small-button hidden" type="button">Log out</button>
+                <button id="logout-btn" class="small-button hidden" type="button">
+                    Log out
+                </button>
             </div>
         </header>
 
-        <main>
-            <section id="auth-screen" class="auth-layout hidden">
-                <div class="hero-panel">
-                    <div class="hero-orb"></div>
-                    <p class="eyebrow">YOUR PERSONAL AI SPACE</p>
-                    <h1>Imagine it.<br><span>Tell KAWI.</span></h1>
-                    <p class="hero-copy">
-                        Chat with your AI and create a dashboard that feels like yours.
-                    </p>
-                    <div class="hero-tags">
-                        <span>Personal dashboard</span>
-                        <span>AI assistant</span>
-                        <span>Your own space</span>
-                    </div>
-                </div>
-
-                <div class="auth-card">
-                    <div class="auth-tabs">
-                        <button id="show-login" class="auth-tab active" type="button">Log in</button>
-                        <button id="show-register" class="auth-tab" type="button">Create account</button>
-                    </div>
-
-                    <div id="login-panel">
-                        <h2>Welcome back</h2>
-                        <p class="muted">Log in to continue to your KAWI space.</p>
-
-                        <form id="login-form">
-                            <label for="login-username">Username</label>
-                            <input id="login-username" name="username" type="text"
-                                   placeholder="Your username" autocomplete="username" required>
-
-                            <label for="login-password">Password</label>
-                            <input id="login-password" name="password" type="password"
-                                   placeholder="Your password" autocomplete="current-password" required>
-
-                            <button class="primary-button full-width" type="submit">Log in</button>
-                        </form>
-                    </div>
-
-                    <div id="register-panel" class="hidden">
-                        <h2>Create your account</h2>
-                        <p class="muted">Your own KAWI space starts here.</p>
-
-                        <form id="register-form">
-                            <label for="register-username">Username</label>
-                            <input id="register-username" name="username" type="text"
-                                   placeholder="Choose a username" autocomplete="username" required>
-
-                            <label for="register-email">Email address</label>
-                            <input id="register-email" name="email" type="email"
-                                   placeholder="you@example.com" autocomplete="email" required>
-
-                            <label for="register-password">Password</label>
-                            <input id="register-password" name="password" type="password"
-                                   placeholder="At least 8 characters"
-                                   autocomplete="new-password" minlength="8" required>
-
-                            <label for="register-confirm">Confirm password</label>
-                            <input id="register-confirm" name="confirm" type="password"
-                                   placeholder="Enter password again"
-                                   autocomplete="new-password" minlength="8" required>
-
-                            <button class="primary-button full-width" type="submit">
-                                Create my KAWI account
-                            </button>
-                        </form>
-                    </div>
-
-                    <p id="auth-message" class="message" role="status"></p>
+        <main id="auth-screen" class="auth-layout">
+            <section class="hero-panel">
+                <div class="hero-orb"></div>
+                <p class="eyebrow">YOUR PERSONAL AI SPACE</p>
+                <h1>Meet your new<br><span>creative space.</span></h1>
+                <p class="hero-copy">
+                    Talk to KAWI, shape your ideas, and build your own personal space.
+                </p>
+                <div class="hero-tags">
+                    <span>Personal AI</span>
+                    <span>Your own space</span>
+                    <span>Built around you</span>
                 </div>
             </section>
 
-            <section id="workspace" class="workspace hidden">
-                <aside class="sidebar">
-                    <div class="sidebar-heading">YOUR SPACE</div>
-                    <button class="nav-button active" data-page="chat" type="button">
-                        <span>✦</span> KAWI AI
+            <section class="auth-card">
+                <div class="auth-tabs">
+                    <button id="show-login" class="auth-tab active" type="button">
+                        Log in
                     </button>
-                    <button class="nav-button" data-page="dashboard" type="button">
-                        <span>▦</span> Dashboard
+                    <button id="show-register" class="auth-tab" type="button">
+                        Create account
                     </button>
-                    <div class="sidebar-bottom">
-                        <div class="profile-mark" id="profile-mark">K</div>
+                </div>
+
+                <div id="login-panel">
+                    <h2>Welcome back</h2>
+                    <p class="muted">Log in to continue to your KAWI space.</p>
+                    <form id="login-form">
+                        <label for="login-username">Username</label>
+                        <input id="login-username" name="username"
+                               autocomplete="username" required
+                               placeholder="Your username">
+
+                        <label for="login-password">Password</label>
+                        <input id="login-password" name="password"
+                               type="password" autocomplete="current-password"
+                               required placeholder="Your password">
+
+                        <button class="primary-button full-width" type="submit">
+                            Log in
+                        </button>
+                    </form>
+                </div>
+
+                <div id="register-panel" class="hidden">
+                    <h2>Create your account</h2>
+                    <p class="muted">Your personal KAWI space starts here.</p>
+                    <form id="register-form">
+                        <label for="register-username">Username</label>
+                        <input id="register-username" name="username"
+                               autocomplete="username" required minlength="3"
+                               maxlength="40" placeholder="Choose a username">
+
+                        <label for="register-email">Email address</label>
+                        <input id="register-email" name="email" type="email"
+                               autocomplete="email" required
+                               placeholder="Your email address">
+
+                        <label for="register-password">Password</label>
+                        <input id="register-password" name="password"
+                               type="password" autocomplete="new-password"
+                               required minlength="8" placeholder="At least 8 characters">
+
+                        <label for="register-confirm">Confirm password</label>
+                        <input id="register-confirm" name="confirm"
+                               type="password" autocomplete="new-password"
+                               required placeholder="Enter your password again">
+
+                        <button class="primary-button full-width" type="submit">
+                            Create account
+                        </button>
+                    </form>
+                </div>
+
+                <p id="auth-message" class="message" role="status"></p>
+            </section>
+        </main>
+
+        <main id="workspace" class="workspace hidden">
+            <aside class="sidebar">
+                <p class="sidebar-heading">YOUR SPACE</p>
+
+                <button class="nav-button active" data-page="chat" type="button">
+                    <span>✦</span> KAWI AI
+                </button>
+
+                <div id="section-navigation"></div>
+
+                <div class="sidebar-bottom">
+                    <div id="profile-mark" class="profile-mark">K</div>
+                    <div>
+                        <strong id="profile-name">KAWI User</strong>
+                        <small id="profile-username">@username</small>
+                    </div>
+                </div>
+            </aside>
+
+            <section class="workspace-content">
+                <section id="chat-page" class="page">
+                    <div class="page-heading">
                         <div>
-                            <strong id="profile-name">Your account</strong>
-                            <small id="profile-username"></small>
+                            <p class="eyebrow">YOUR PERSONAL AI</p>
+                            <h1>Talk to KAWI.</h1>
+                        </div>
+                        <div class="online-indicator">
+                            <span></span> AI ready
                         </div>
                     </div>
-                </aside>
 
-                <div class="workspace-content">
-                    <section id="chat-page" class="page">
-                        <div class="page-heading">
-                            <div>
-                                <p class="eyebrow">YOUR AI ASSISTANT</p>
-                                <h1 id="welcome-title">Welcome to KAWI</h1>
-                                <p class="muted">Tell KAWI what you want to do.</p>
-                            </div>
-                            <div class="online-indicator"><span></span> AI space</div>
-                        </div>
-
-                        <div class="chat-panel">
-                            <div id="chat-messages" class="chat-messages">
-                                <div class="message-row assistant-row">
-                                    <div class="chat-avatar">K</div>
-                                    <div class="chat-bubble">
-                                        <strong>Hello! I'm KAWI.</strong>
-                                        <p>Ask me anything, or tell me how you'd like your personal dashboard to look.</p>
-                                    </div>
+                    <div class="chat-panel">
+                        <div id="chat-messages" class="chat-messages">
+                            <div class="message-row assistant-row">
+                                <div class="chat-avatar">K</div>
+                                <div class="chat-bubble">
+                                    <p>Hi! I'm KAWI. What would you like to do today?</p>
                                 </div>
                             </div>
-
-                            <div class="suggestions" id="suggestions">
-                                <button type="button" data-prompt="Help me create my personal dashboard.">
-                                    Create my dashboard
-                                </button>
-                                <button type="button" data-prompt="Give my dashboard a blue theme.">
-                                    Change my theme
-                                </button>
-                                <button type="button" data-prompt="Add a three-line menu to my dashboard.">
-                                    Add a menu
-                                </button>
-                            </div>
-
-                            <form id="chat-form" class="chat-composer">
-                                <textarea id="chat-input" rows="1"
-                                          placeholder="Message KAWI..."
-                                          maxlength="4000" required></textarea>
-                                <button id="send-chat" type="submit" aria-label="Send message">
-                                    ↑
-                                </button>
-                            </form>
-                            <p class="composer-note">KAWI can make mistakes. Check important information.</p>
                         </div>
-                    </section>
 
-                    <section id="dashboard-page" class="page hidden">
-                        <div class="page-heading">
-                            <div>
-                                <p class="eyebrow">YOUR PERSONAL SPACE</p>
-                                <h1>My Dashboard</h1>
-                                <p class="muted">Your dashboard is private to your account.</p>
-                            </div>
-                            <button id="back-to-chat" class="secondary-button" type="button">
-                                Back to KAWI AI
+                        <div class="suggestions">
+                            <button type="button" data-prompt="Hello KAWI!">
+                                Say hello
+                            </button>
+                            <button type="button" data-prompt="What can you help me with?">
+                                What can you do?
                             </button>
                         </div>
 
-                        <div id="dashboard-content" class="dashboard-content">
-                            <div class="empty-dashboard">
-                                <div class="empty-icon">▦</div>
-                                <h2>This space has not been created yet.</h2>
-                                <p>
-                                    Kindly configure it. You have to go back to the main menu
-                                    to configure it.
-                                </p>
-                                <button id="configure-dashboard" class="primary-button" type="button">
-                                    Configure with KAWI
-                                </button>
-                            </div>
+                        <form id="chat-form" class="chat-composer">
+                            <textarea id="chat-input" rows="1"
+                                      placeholder="Message KAWI..."
+                                      autocomplete="off" required></textarea>
+                            <button id="send-chat" type="submit"
+                                    aria-label="Send message">↑</button>
+                        </form>
+                        <p class="composer-note">KAWI is here to help you create and explore.</p>
+                    </div>
+                </section>
+
+                <section id="dashboard-page" class="page hidden">
+                    <div class="page-heading">
+                        <div>
+                            <p class="eyebrow">YOUR SECTION</p>
+                            <h1 id="section-title">Your section</h1>
                         </div>
-                    </section>
-                </div>
+                    </div>
+                    <div id="dashboard-content" class="dashboard-content"></div>
+                    <button id="back-to-chat" class="secondary-button" type="button">
+                        Back to KAWI AI
+                    </button>
+                </section>
             </section>
         </main>
     </div>
