@@ -28,17 +28,9 @@ app.config["SECRET_KEY"] = os.environ.get(
 db_url = os.environ.get("DATABASE_URL", "sqlite:///kawi.db")
 
 if db_url.startswith("postgres://"):
-    db_url = db_url.replace(
-        "postgres://",
-        "postgresql+psycopg://",
-        1
-    )
+    db_url = db_url.replace("postgres://", "postgresql+psycopg://", 1)
 elif db_url.startswith("postgresql://"):
-    db_url = db_url.replace(
-        "postgresql://",
-        "postgresql+psycopg://",
-        1
-    )
+    db_url = db_url.replace("postgresql://", "postgresql+psycopg://", 1)
 
 app.config["SQLALCHEMY_DATABASE_URI"] = db_url
 app.config["SQLALCHEMY_TRACK_MODIFICATIONS"] = False
@@ -57,42 +49,18 @@ login_manager.login_view = "home"
 
 class User(UserMixin, db.Model):
     id = db.Column(db.Integer, primary_key=True)
-
-    name = db.Column(
-        db.String(100),
-        nullable=False
-    )
-
-    username = db.Column(
-        db.String(40),
-        unique=True,
-        nullable=False,
-        index=True
-    )
-
-    email = db.Column(
-        db.String(255),
-        unique=True,
-        nullable=False,
-        index=True
-    )
-
+    name = db.Column(db.String(100), nullable=False)
+    username = db.Column(db.String(40), unique=True, nullable=False, index=True)
+    email = db.Column(db.String(255), unique=True, nullable=False, index=True)
     password_hash = db.Column(db.String(255))
 
-    # Retained for compatibility with existing database records.
+    # Retained for existing database compatibility.
     google_sub = db.Column(db.String(255), unique=True)
     verified = db.Column(db.Boolean, default=False, nullable=False)
 
-    dashboard = db.Column(
-        db.Text,
-        default="{}",
-        nullable=False
-    )
+    dashboard = db.Column(db.Text, default="{}", nullable=False)
 
-    created_at = db.Column(
-        db.DateTime,
-        default=datetime.utcnow
-    )
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
 
 
 @login_manager.user_loader
@@ -105,69 +73,104 @@ def clean_dashboard(raw):
         raw = {}
 
     allowed_themes = {
-        "violet",
-        "blue",
-        "pink",
-        "green",
-        "dark",
-        "sunset"
+        "violet", "blue", "pink", "green", "dark", "sunset"
     }
 
     theme = raw.get("theme", "violet")
-
     if theme not in allowed_themes:
         theme = "violet"
 
     widgets = []
 
-    for item in raw.get("widgets", [])[:16]:
+    raw_widgets = raw.get("widgets", [])
+    if not isinstance(raw_widgets, list):
+        raw_widgets = []
+
+    for item in raw_widgets[:40]:
         if not isinstance(item, dict):
             continue
 
         kind = item.get("type", "text")
-
-        if kind not in {
-            "text",
-            "stat",
-            "link",
-            "menu",
-            "image"
-        }:
+        if kind not in {"text", "stat", "link", "menu", "image"}:
             kind = "text"
 
         widget = {
             "type": kind,
-            "title": str(item.get("title", "Untitled"))[:80],
-            "content": str(item.get("content", ""))[:500]
+            "title": str(item.get("title", ""))[:80],
+            "content": str(item.get("content", ""))[:2000]
         }
 
         if kind == "link":
             url = str(item.get("url", ""))[:500]
-
             if url.startswith(("https://", "http://")):
                 widget["url"] = url
 
         if kind == "stat":
-            widget["value"] = str(item.get("value", ""))[:40]
+            widget["value"] = str(item.get("value", ""))[:100]
 
         widgets.append(widget)
 
     menu = raw.get("menu", [])
-
     if not isinstance(menu, list):
         menu = []
 
+    clean_menu = []
+    for item in menu[:20]:
+        if isinstance(item, str):
+            item = item.strip()[:40]
+            if item and item not in clean_menu:
+                clean_menu.append(item)
+
     return {
         "configured": bool(raw.get("configured", False)),
-        "title": str(raw.get("title", "My dashboard"))[:80],
+        "title": str(raw.get("title", ""))[:80],
         "theme": theme,
-        "menu": [
-            str(item)[:40]
-            for item in menu[:8]
-            if isinstance(item, str)
-        ],
+        "menu": clean_menu,
         "widgets": widgets
     }
+
+
+def apply_explicit_menu_command(message, dashboard):
+    """
+    Apply clear menu additions/removals without allowing the AI
+    to accidentally replace the user's existing menu.
+    """
+    text = message.strip()
+    updated = dict(dashboard)
+    menu = list(dashboard.get("menu", []))
+
+    add_match = re.match(
+        r"^(?:please\s+)?add\s+(.+?)(?:\s+to\s+(?:the\s+)?(?:main\s+)?menu)?[.!?]*$",
+        text,
+        re.IGNORECASE
+    )
+
+    remove_match = re.match(
+        r"^(?:please\s+)?remove\s+(.+?)(?:\s+from\s+(?:the\s+)?(?:main\s+)?menu)?[.!?]*$",
+        text,
+        re.IGNORECASE
+    )
+
+    if add_match:
+        item = add_match.group(1).strip().strip("\"'")
+        if item and len(item) <= 40:
+            existing = {value.lower() for value in menu}
+            if item.lower() not in existing:
+                menu.append(item)
+            updated["menu"] = menu[:20]
+            updated["configured"] = True
+            return updated
+
+    if remove_match:
+        item = remove_match.group(1).strip().strip("\"'")
+        if item:
+            updated["menu"] = [
+                value for value in menu
+                if value.lower() != item.lower()
+            ]
+            return updated
+
+    return None
 
 
 def ai_request(messages, dashboard):
@@ -175,79 +178,121 @@ def ai_request(messages, dashboard):
 
     if not api_key:
         raise RuntimeError(
-            "KAWI AI is not connected. Add GROQ_API_KEY in Render Environment."
+            "KAWI AI is not connected. Check GROQ_API_KEY in Render."
         )
 
-    model = os.environ.get(
-        "GROQ_MODEL",
-        "openai/gpt-oss-20b"
+    model = os.environ.get("GROQ_MODEL", "openai/gpt-oss-20b")
+
+    latest_message = str(messages[-1].get("content", "")).strip()
+
+    explicit_menu_change = apply_explicit_menu_command(
+        latest_message,
+        dashboard
     )
 
     system = f"""
-You are KAWI, a friendly AI assistant inside a personal website and dashboard builder.
+You are KAWI, a friendly and intelligent AI assistant and personal
+website builder.
 
-Answer normal questions helpfully and naturally.
+IMPORTANT: Follow the user's actual instructions. Never make your
+own design decisions when the user has already specified what they want.
 
-You can customize the CURRENT USER'S personal KAWI dashboard.
-Each user has a separate saved dashboard.
-Never claim to change another user's dashboard.
-
-Current user's dashboard:
+CURRENT SAVED CONFIGURATION:
 {json.dumps(dashboard, ensure_ascii=False)}
 
-When the user asks to create, configure, add, remove, redesign,
-or change their dashboard, return a JSON object with this structure:
+YOUR TWO RESPONSIBILITIES:
+
+1. NORMAL CONVERSATION
+Respond naturally to ordinary messages, questions, greetings,
+opinions, jokes and statements.
+
+For example, if the user says "I hate you", respond naturally and
+kindly. Do not treat it as a dashboard command.
+Do not return an error just because the message is emotional,
+informal, short or unusual.
+
+2. CONFIGURATION
+When the user asks you to create or change something, make the
+actual requested configuration change.
+
+STRICT CONFIGURATION RULES:
+
+- ADD means add. Never replace existing menu items when the user
+  asks to add an item.
+- REMOVE means remove only the item requested.
+- Never invent menu items, sections, headings, buttons or content.
+- Never replace the entire main menu unless the user explicitly
+  asks you to replace it.
+- Preserve all existing configuration not mentioned by the user.
+- If the user asks for Dashboard, add Dashboard.
+- If the user asks for Settings, add Settings.
+- If the user asks for Photos, add Photos.
+- Do not add any of those options unless requested.
+- The main menu is separate from dashboard content.
+- Adding a menu option does not automatically create unrelated
+  dashboard content.
+
+CONTENT RULES:
+
+- If the user asks for three lines, create exactly three separate
+  text widgets, one for each line.
+- Each requested line must be its own content block.
+- Do not add headings or explanations unless requested.
+- If the user says "put only this text", use only the exact text
+  they supplied.
+- Do not add titles, labels or extra words to exact-text requests.
+- Do not turn an instruction into a heading.
+- Do not display the user's instruction as content unless they
+  explicitly ask you to display those exact words.
+- If the user asks to edit one section, do not modify other sections.
+
+AVAILABLE THEMES:
+violet, blue, pink, green, dark, sunset.
+
+AVAILABLE WIDGET TYPES:
+text, stat, link, menu, image.
+
+For a text widget, use:
+{{"type":"text","title":"","content":"Exact requested text"}}
+
+For multiple separate lines, use multiple text widgets.
+
+For an image widget, describe the requested image in content.
+Do not claim an image has actually been generated.
+
+RESPONSE FORMAT:
+
+Always return valid JSON in this structure:
 
 {{
-  "reply": "A short natural response",
-  "dashboard": {{
-    "configured": true,
-    "title": "Dashboard title",
-    "theme": "violet",
-    "menu": ["Home", "Profile", "Settings"],
-    "widgets": [
-      {{
-        "type": "text",
-        "title": "Welcome",
-        "content": "Welcome to my dashboard"
-      }}
-    ]
-  }}
-}}
-
-Allowed themes: violet, blue, pink, green, dark, sunset.
-
-Allowed widget types: text, stat, link, menu, image.
-
-For a stat widget, include a value.
-For a link widget, include a valid http or https URL.
-For an image widget, include a description in content.
-Do not claim an image was generated.
-
-Preserve existing useful dashboard items unless the user asks to remove them.
-A request for a three-line menu should create menu entries.
-
-For ordinary conversation that does not request a dashboard change, return:
-
-{{
-  "reply": "Your answer",
+  "reply": "A natural response to the user",
   "dashboard": null
 }}
 
-Return only valid JSON. Do not use Markdown fences.
-Never execute code or reveal API keys or passwords.
+For a real configuration change, return the complete updated
+configuration in the dashboard field:
+
+{{
+  "reply": "A short confirmation",
+  "dashboard": {{
+    "configured": true,
+    "title": "",
+    "theme": "violet",
+    "menu": [],
+    "widgets": []
+  }}
+}}
+
+The dashboard field must be null for ordinary conversation.
+
+Never return Markdown fences.
+Never reveal passwords, API keys or private information.
 """
 
-    history = [
-        {
-            "role": "system",
-            "content": system
-        }
-    ]
+    history = [{"role": "system", "content": system}]
 
     for item in messages[-16:]:
         role = item.get("role")
-
         if role not in {"user", "assistant"}:
             continue
 
@@ -259,34 +304,25 @@ Never execute code or reveal API keys or passwords.
     if not history or history[-1]["role"] != "user":
         raise RuntimeError("Please send a message to KAWI.")
 
-    url = "https://api.groq.com/openai/v1/chat/completions"
-
-    payload = {
-        "model": model,
-        "messages": history,
-        "temperature": 0.6,
-        "response_format": {
-            "type": "json_object"
-        }
-    }
-
     response = requests.post(
-        url,
+        "https://api.groq.com/openai/v1/chat/completions",
         headers={
             "Authorization": f"Bearer {api_key}",
             "Content-Type": "application/json"
         },
-        json=payload,
+        json={
+            "model": model,
+            "messages": history,
+            "temperature": 0.3,
+            "response_format": {"type": "json_object"}
+        },
         timeout=90
     )
 
     if response.status_code >= 400:
         try:
-            detail = response.json().get(
-                "error", {}
-            ).get(
-                "message",
-                "Groq service error"
+            detail = response.json().get("error", {}).get(
+                "message", "Groq service error"
             )
         except Exception:
             detail = "Groq service error"
@@ -298,42 +334,30 @@ Never execute code or reveal API keys or passwords.
         )
 
         raise RuntimeError(
-            f"Groq API error ({response.status_code}): {detail[:250]}"
+            f"AI service error ({response.status_code}). Please try again."
         )
 
     result = response.json()
-
     choices = result.get("choices", [])
 
     if not choices:
-        raise RuntimeError(
-            "Groq did not return a response. Please try again."
-        )
+        raise RuntimeError("KAWI did not return a response. Try again.")
 
-    content = choices[0].get(
-        "message", {}
-    ).get(
-        "content",
-        ""
-    )
+    content = choices[0].get("message", {}).get("content", "")
 
     if not content:
-        raise RuntimeError(
-            "KAWI received an empty AI response. Please try again."
-        )
+        raise RuntimeError("KAWI returned an empty response. Try again.")
 
     try:
         data = json.loads(content)
     except (ValueError, TypeError):
-        raise RuntimeError(
-            "KAWI received an invalid AI response. Please try again."
-        )
+        raise RuntimeError("KAWI could not process that response. Try again.")
 
-    reply = str(
-        data.get("reply", "How can I help?")
-    )[:2000]
-
+    reply = str(data.get("reply", "How can I help?"))[:2000]
     new_dashboard = data.get("dashboard")
+
+    if explicit_menu_change is not None:
+        new_dashboard = explicit_menu_change
 
     if new_dashboard is not None:
         new_dashboard = clean_dashboard(new_dashboard)
@@ -371,54 +395,30 @@ def me():
 def register():
     data = request.get_json(silent=True) or {}
 
-    username = str(
-        data.get("username", "")
-    ).strip().lower()
-
-    email = str(
-        data.get("email", "")
-    ).strip().lower()
-
-    password = str(
-        data.get("password", "")
-    )
-
-    confirm = str(
-        data.get("confirm", "")
-    )
+    username = str(data.get("username", "")).strip().lower()
+    email = str(data.get("email", "")).strip().lower()
+    password = str(data.get("password", ""))
+    confirm = str(data.get("confirm", ""))
 
     if not re.fullmatch(r"[a-z0-9_]{3,40}", username):
         return jsonify(
             error="Username must be 3–40 characters and contain only letters, numbers, or underscores."
         ), 400
 
-    if not re.fullmatch(
-        r"[^@\s]+@[^@\s]+\.[^@\s]+",
-        email
-    ):
-        return jsonify(
-            error="Enter a valid email address."
-        ), 400
+    if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email):
+        return jsonify(error="Enter a valid email address."), 400
 
     if len(password) < 8:
-        return jsonify(
-            error="Password must be at least 8 characters."
-        ), 400
+        return jsonify(error="Password must be at least 8 characters."), 400
 
     if password != confirm:
-        return jsonify(
-            error="Passwords do not match."
-        ), 400
+        return jsonify(error="Passwords do not match."), 400
 
     if User.query.filter_by(username=username).first():
-        return jsonify(
-            error="This username is already taken. Choose another one."
-        ), 409
+        return jsonify(error="This username is already taken."), 409
 
     if User.query.filter_by(email=email).first():
-        return jsonify(
-            error="An account already uses this email address."
-        ), 409
+        return jsonify(error="An account already uses this email address."), 409
 
     user = User(
         name=username,
@@ -432,13 +432,9 @@ def register():
     try:
         db.session.add(user)
         db.session.commit()
-
     except Exception:
         db.session.rollback()
-
-        return jsonify(
-            error="Account creation failed. Please try again."
-        ), 500
+        return jsonify(error="Account creation failed. Please try again."), 500
 
     login_user(user, remember=True)
     session.permanent = True
@@ -453,29 +449,17 @@ def register():
 def login():
     data = request.get_json(silent=True) or {}
 
-    username = str(
-        data.get("username", "")
-    ).strip().lower()
+    username = str(data.get("username", "")).strip().lower()
+    password = str(data.get("password", ""))
 
-    password = str(
-        data.get("password", "")
-    )
-
-    user = User.query.filter_by(
-        username=username
-    ).first()
+    user = User.query.filter_by(username=username).first()
 
     if (
         not user
         or not user.password_hash
-        or not check_password_hash(
-            user.password_hash,
-            password
-        )
+        or not check_password_hash(user.password_hash, password)
     ):
-        return jsonify(
-            error="Incorrect username or password."
-        ), 401
+        return jsonify(error="Incorrect username or password."), 401
 
     login_user(user, remember=True)
     session.permanent = True
@@ -490,13 +474,10 @@ def login():
 @login_required
 def ai_chat():
     data = request.get_json(silent=True) or {}
-
     messages = data.get("messages", [])
 
     if not isinstance(messages, list) or not messages:
-        return jsonify(
-            error="Write a message first."
-        ), 400
+        return jsonify(error="Write a message first."), 400
 
     safe_messages = []
 
@@ -507,9 +488,7 @@ def ai_chat():
         ):
             safe_messages.append({
                 "role": item["role"],
-                "content": str(
-                    item.get("content", "")
-                )[:4000]
+                "content": str(item.get("content", ""))[:4000]
             })
 
     try:
@@ -517,10 +496,7 @@ def ai_chat():
             json.loads(current_user.dashboard or "{}")
         )
 
-        reply, new_dashboard = ai_request(
-            safe_messages,
-            dashboard
-        )
+        reply, new_dashboard = ai_request(safe_messages, dashboard)
 
         changed = new_dashboard is not None
 
@@ -529,7 +505,6 @@ def ai_chat():
                 new_dashboard,
                 ensure_ascii=False
             )
-
             db.session.commit()
 
         return jsonify(
@@ -538,13 +513,12 @@ def ai_chat():
             changed=changed
         )
 
-    except Exception as exc:
-        app.logger.exception(
-            "KAWI AI request failed"
-        )
+    except Exception:
+        db.session.rollback()
+        app.logger.exception("KAWI AI request failed")
 
         return jsonify(
-            error=str(exc)[:400]
+            error="KAWI couldn't complete that request. Please try again."
         ), 503
 
 
@@ -552,19 +526,13 @@ def ai_chat():
 @login_required
 def logout():
     logout_user()
-
-    return jsonify(
-        message="Logged out."
-    )
+    return jsonify(message="Logged out.")
 
 
 @app.errorhandler(404)
 def not_found(_):
     if request.path.startswith("/api/"):
-        return jsonify(
-            error="Not found"
-        ), 404
-
+        return jsonify(error="Not found"), 404
     return render_template("index.html"), 404
 
 
