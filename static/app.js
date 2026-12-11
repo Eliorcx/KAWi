@@ -22,12 +22,16 @@
     function showToast(message) {
         toast.textContent = message;
         toast.classList.add("visible");
-        window.setTimeout(() => toast.classList.remove("visible"), 3200);
+        window.setTimeout(
+            () => toast.classList.remove("visible"),
+            3200
+        );
     }
 
     function setAuthMessage(message, isError = true) {
         authMessage.textContent = message;
-        authMessage.className = `message ${isError ? "error" : "success"}`;
+        authMessage.className =
+            `message ${isError ? "error" : "success"}`;
     }
 
     async function api(url, options = {}) {
@@ -64,8 +68,15 @@
         loginPanel.classList.toggle("hidden", mode !== "login");
         registerPanel.classList.toggle("hidden", mode !== "register");
 
-        $("show-login").classList.toggle("active", mode === "login");
-        $("show-register").classList.toggle("active", mode === "register");
+        $("show-login").classList.toggle(
+            "active",
+            mode === "login"
+        );
+
+        $("show-register").classList.toggle(
+            "active",
+            mode === "register"
+        );
 
         setAuthMessage("");
     }
@@ -76,10 +87,14 @@
 
         $("header-user").textContent = state.user.name;
         $("profile-name").textContent = state.user.name;
-        $("profile-username").textContent = `@${state.user.username}`;
+        $("profile-username").textContent =
+            `@${state.user.username}`;
 
         $("profile-mark").textContent =
-            (state.user.name || "K").trim().charAt(0).toUpperCase();
+            (state.user.name || "K")
+                .trim()
+                .charAt(0)
+                .toUpperCase();
 
         $("welcome-title").textContent =
             `Welcome, ${state.user.name}`;
@@ -93,22 +108,33 @@
     function showPage(page) {
         const isDashboard = page === "dashboard";
 
-        $("chat-page").classList.toggle("hidden", isDashboard);
-        $("dashboard-page").classList.toggle("hidden", !isDashboard);
+        $("chat-page").classList.toggle(
+            "hidden",
+            isDashboard
+        );
 
-        document.querySelectorAll(".nav-button").forEach((button) => {
-            button.classList.toggle(
-                "active",
-                button.dataset.page === page
-            );
-        });
+        $("dashboard-page").classList.toggle(
+            "hidden",
+            !isDashboard
+        );
+
+        document.querySelectorAll(".nav-button").forEach(
+            (button) => {
+                button.classList.toggle(
+                    "active",
+                    button.dataset.page === page
+                );
+            }
+        );
     }
 
     function addChatMessage(role, text) {
         const row = document.createElement("div");
 
         row.className =
-            `message-row ${role === "user" ? "user-row" : "assistant-row"}`;
+            `message-row ${
+                role === "user" ? "user-row" : "assistant-row"
+            }`;
 
         if (role !== "user") {
             const avatar = document.createElement("div");
@@ -157,14 +183,25 @@
             button.type = "button";
             button.textContent = "Configure with KAWI";
 
-            button.addEventListener("click", () => showPage("chat"));
+            button.addEventListener(
+                "click",
+                () => showPage("chat")
+            );
 
-            empty.append(icon, heading, paragraph, button);
+            empty.append(
+                icon,
+                heading,
+                paragraph,
+                button
+            );
+
             container.appendChild(empty);
             return;
         }
 
-        container.dataset.theme = dashboard.theme || "violet";
+        container.dataset.theme =
+            dashboard.theme || "violet";
+
         container.className =
             `dashboard-content theme-${dashboard.theme || "violet"}`;
 
@@ -172,7 +209,8 @@
         heading.className = "dashboard-title-card";
 
         const title = document.createElement("h2");
-        title.textContent = dashboard.title || "My dashboard";
+        title.textContent =
+            dashboard.title || "My dashboard";
 
         const subtitle = document.createElement("p");
         subtitle.textContent = "Your personal KAWI space";
@@ -180,14 +218,20 @@
         heading.append(title, subtitle);
         container.appendChild(heading);
 
-        if (Array.isArray(dashboard.menu) && dashboard.menu.length) {
+        if (
+            Array.isArray(dashboard.menu) &&
+            dashboard.menu.length
+        ) {
             const menu = document.createElement("nav");
             menu.className = "dashboard-menu";
 
             dashboard.menu.forEach((item) => {
-                const menuItem = document.createElement("span");
+                const menuItem =
+                    document.createElement("span");
+
                 menuItem.className = "dashboard-menu-item";
                 menuItem.textContent = item;
+
                 menu.appendChild(menuItem);
             });
 
@@ -197,53 +241,68 @@
         const grid = document.createElement("div");
         grid.className = "widget-grid";
 
-        (Array.isArray(dashboard.widgets) ? dashboard.widgets : [])
-            .forEach((widget) => {
-                const card = document.createElement("article");
+        (
+            Array.isArray(dashboard.widgets)
+                ? dashboard.widgets
+                : []
+        ).forEach((widget) => {
+            const card = document.createElement("article");
 
-                card.className =
-                    `dashboard-widget widget-${widget.type || "text"}`;
+            card.className =
+                `dashboard-widget widget-${widget.type || "text"}`;
 
-                const cardTitle = document.createElement("h3");
-                cardTitle.textContent = widget.title || "Untitled";
+            const cardTitle = document.createElement("h3");
+            cardTitle.textContent =
+                widget.title || "Untitled";
 
-                card.appendChild(cardTitle);
+            card.appendChild(cardTitle);
 
-                if (widget.type === "stat") {
-                    const value = document.createElement("strong");
-                    value.className = "widget-stat-value";
-                    value.textContent = widget.value || "";
+            if (widget.type === "stat") {
+                const value =
+                    document.createElement("strong");
 
-                    card.appendChild(value);
+                value.className = "widget-stat-value";
+                value.textContent = widget.value || "";
 
-                    if (widget.content) {
-                        const description = document.createElement("p");
-                        description.textContent = widget.content;
-                        card.appendChild(description);
-                    }
-                } else if (widget.type === "link" && widget.url) {
-                    const link = document.createElement("a");
+                card.appendChild(value);
 
-                    link.href = widget.url;
-                    link.target = "_blank";
-                    link.rel = "noopener noreferrer";
-                    link.textContent = widget.content || widget.url;
+                if (widget.content) {
+                    const description =
+                        document.createElement("p");
 
-                    card.appendChild(link);
-                } else {
-                    const content = document.createElement("p");
-
-                    content.textContent =
-                        widget.content ||
-                        (widget.type === "image"
-                            ? "Image generation is not connected yet."
-                            : "");
-
-                    card.appendChild(content);
+                    description.textContent = widget.content;
+                    card.appendChild(description);
                 }
+            } else if (
+                widget.type === "link" &&
+                widget.url
+            ) {
+                const link = document.createElement("a");
 
-                grid.appendChild(card);
-            });
+                link.href = widget.url;
+                link.target = "_blank";
+                link.rel = "noopener noreferrer";
+                link.textContent =
+                    widget.content || widget.url;
+
+                card.appendChild(link);
+            } else {
+                const content =
+                    document.createElement("p");
+
+                content.textContent =
+                    widget.content ||
+                    (
+                        widget.type === "image"
+                            ? "Image generation is not connected yet."
+                            : ""
+                    );
+
+                card.appendChild(content);
+            }
+
+            grid.appendChild(card);
+        });
 
         if (grid.childElementCount) {
             container.appendChild(grid);
@@ -251,241 +310,268 @@
     }
 
     async function loadAccount() {
-        try {
-            const data = await api("/api/me", {
-                method: "GET",
-                headers: {}
-            });
+        const data = await api("/api/me", {
+            method: "GET",
+            headers: {}
+        });
 
-            if (!data.authenticated) {
-                showAuth("login");
-                return;
-            }
-
-            state.user = data;
-            state.dashboard = data.dashboard;
-
-            showWorkspace();
-        } catch (error) {
+        if (!data.authenticated) {
             showAuth("login");
-            setAuthMessage(error.message);
-        }
-    }
-
-    $("show-login").addEventListener("click", () => showAuth("login"));
-    $("show-register").addEventListener("click", () => showAuth("register"));
-
-    $("send-code-btn").addEventListener("click", async () => {
-        const email = $("register-email").value.trim();
-        const button = $("send-code-btn");
-
-        if (!email) {
-            setAuthMessage("Enter your Gmail address first.");
             return;
         }
 
-        button.disabled = true;
-        button.textContent = "Sending...";
+        state.user = data;
+        state.dashboard = data.dashboard;
 
-        try {
-            const result = await api("/api/send-code", {
-                method: "POST",
-                body: JSON.stringify({ email })
-            });
+        showWorkspace();
+    }
 
-            setAuthMessage(result.message, false);
-        } catch (error) {
-            setAuthMessage(error.message);
-        } finally {
-            button.disabled = false;
-            button.textContent = "Send code";
+    $("show-login").addEventListener(
+        "click",
+        () => showAuth("login")
+    );
+
+    $("show-register").addEventListener(
+        "click",
+        () => showAuth("register")
+    );
+
+    $("register-form").addEventListener(
+        "submit",
+        async (event) => {
+            event.preventDefault();
+
+            const button =
+                event.currentTarget.querySelector(
+                    'button[type="submit"]'
+                );
+
+            const payload = {
+                username: $("register-username").value
+                    .trim()
+                    .toLowerCase(),
+
+                email: $("register-email").value
+                    .trim()
+                    .toLowerCase(),
+
+                password: $("register-password").value,
+
+                confirm: $("register-confirm").value
+            };
+
+            button.disabled = true;
+            button.textContent = "Creating account...";
+
+            try {
+                await api("/api/register", {
+                    method: "POST",
+                    body: JSON.stringify(payload)
+                });
+
+                await loadAccount();
+                showToast("Welcome to KAWI!");
+            } catch (error) {
+                setAuthMessage(error.message);
+            } finally {
+                button.disabled = false;
+                button.textContent =
+                    "Create my KAWI account";
+            }
         }
-    });
+    );
 
-    $("register-form").addEventListener("submit", async (event) => {
-        event.preventDefault();
+    $("login-form").addEventListener(
+        "submit",
+        async (event) => {
+            event.preventDefault();
 
-        const button = event.currentTarget.querySelector(
-            'button[type="submit"]'
-        );
+            const button =
+                event.currentTarget.querySelector(
+                    'button[type="submit"]'
+                );
 
-        const payload = {
-            name: $("register-name").value.trim(),
-            email: $("register-email").value.trim(),
-            code: $("register-code").value.trim(),
-            password: $("register-password").value,
-            confirm: $("register-confirm").value
-        };
+            const payload = {
+                username: $("login-username").value
+                    .trim()
+                    .toLowerCase(),
 
-        button.disabled = true;
-        button.textContent = "Creating account...";
+                password: $("login-password").value
+            };
 
-        try {
-            await api("/api/register", {
-                method: "POST",
-                body: JSON.stringify(payload)
-            });
+            button.disabled = true;
+            button.textContent = "Logging in...";
 
-            await loadAccount();
-            showToast("Welcome to KAWI!");
-        } catch (error) {
-            setAuthMessage(error.message);
-        } finally {
-            button.disabled = false;
-            button.textContent = "Create my KAWI account";
+            try {
+                await api("/api/login", {
+                    method: "POST",
+                    body: JSON.stringify(payload)
+                });
+
+                await loadAccount();
+                showToast("Welcome back!");
+            } catch (error) {
+                setAuthMessage(error.message);
+            } finally {
+                button.disabled = false;
+                button.textContent = "Log in";
+            }
         }
-    });
+    );
 
-    $("login-form").addEventListener("submit", async (event) => {
-        event.preventDefault();
+    $("logout-btn").addEventListener(
+        "click",
+        async () => {
+            try {
+                await api("/api/logout", {
+                    method: "POST",
+                    body: "{}"
+                });
 
-        const button = event.currentTarget.querySelector(
-            'button[type="submit"]'
-        );
+                state.user = null;
+                state.dashboard = null;
+                state.messages = [];
 
-        const payload = {
-            username: $("login-username").value.trim(),
-            password: $("login-password").value
-        };
+                chatMessages.replaceChildren();
 
-        button.disabled = true;
-        button.textContent = "Logging in...";
+                $("logout-btn").classList.add("hidden");
 
-        try {
-            await api("/api/login", {
-                method: "POST",
-                body: JSON.stringify(payload)
-            });
-
-            await loadAccount();
-            showToast("Welcome back!");
-        } catch (error) {
-            setAuthMessage(error.message);
-        } finally {
-            button.disabled = false;
-            button.textContent = "Log in";
+                showAuth("login");
+                showToast("You have logged out.");
+            } catch (error) {
+                showToast(error.message);
+            }
         }
-    });
+    );
 
-    $("logout-btn").addEventListener("click", async () => {
-        try {
-            await api("/api/logout", {
-                method: "POST",
-                body: "{}"
+    document.querySelectorAll(".nav-button").forEach(
+        (button) => {
+            button.addEventListener("click", () => {
+                showPage(button.dataset.page);
             });
-
-            state.user = null;
-            state.dashboard = null;
-            state.messages = [];
-
-            chatMessages.replaceChildren();
-
-            $("logout-btn").classList.add("hidden");
-
-            showAuth("login");
-            showToast("You have logged out.");
-        } catch (error) {
-            showToast(error.message);
         }
-    });
+    );
 
-    document.querySelectorAll(".nav-button").forEach((button) => {
-        button.addEventListener("click", () => {
-            showPage(button.dataset.page);
-        });
-    });
+    $("back-to-chat").addEventListener(
+        "click",
+        () => showPage("chat")
+    );
 
-    $("back-to-chat").addEventListener("click", () => showPage("chat"));
+    $("configure-dashboard").addEventListener(
+        "click",
+        () => {
+            showPage("chat");
 
-    $("configure-dashboard").addEventListener("click", () => {
-        showPage("chat");
+            $("chat-input").value =
+                "Help me create my personal dashboard.";
 
-        $("chat-input").value =
-            "Help me create my personal dashboard.";
-
-        $("chat-input").focus();
-    });
-
-    document.querySelectorAll("[data-prompt]").forEach((button) => {
-        button.addEventListener("click", () => {
-            $("chat-input").value = button.dataset.prompt;
             $("chat-input").focus();
-        });
-    });
+        }
+    );
 
-    $("chat-form").addEventListener("submit", async (event) => {
-        event.preventDefault();
+    document.querySelectorAll("[data-prompt]").forEach(
+        (button) => {
+            button.addEventListener("click", () => {
+                $("chat-input").value =
+                    button.dataset.prompt;
 
-        if (state.busy) return;
-
-        const input = $("chat-input");
-        const message = input.value.trim();
-
-        if (!message) return;
-
-        state.messages.push({
-            role: "user",
-            content: message
-        });
-
-        addChatMessage("user", message);
-        input.value = "";
-
-        state.busy = true;
-        $("send-chat").disabled = true;
-
-        const typing = document.createElement("div");
-        typing.className = "message-row assistant-row typing-row";
-        typing.textContent = "KAWI is thinking...";
-
-        chatMessages.appendChild(typing);
-        chatMessages.scrollTop = chatMessages.scrollHeight;
-
-        try {
-            const result = await api("/api/ai", {
-                method: "POST",
-                body: JSON.stringify({
-                    messages: state.messages
-                })
+                $("chat-input").focus();
             });
+        }
+    );
 
-            typing.remove();
+    $("chat-form").addEventListener(
+        "submit",
+        async (event) => {
+            event.preventDefault();
+
+            if (state.busy) return;
+
+            const input = $("chat-input");
+            const message = input.value.trim();
+
+            if (!message) return;
 
             state.messages.push({
-                role: "assistant",
-                content: result.reply
+                role: "user",
+                content: message
             });
 
-            addChatMessage("assistant", result.reply);
+            addChatMessage("user", message);
+            input.value = "";
 
-            if (result.changed && result.dashboard) {
-                state.dashboard = result.dashboard;
-                renderDashboard();
-                showToast("Your dashboard has been updated.");
+            state.busy = true;
+            $("send-chat").disabled = true;
+
+            const typing =
+                document.createElement("div");
+
+            typing.className =
+                "message-row assistant-row typing-row";
+
+            typing.textContent = "KAWI is thinking...";
+
+            chatMessages.appendChild(typing);
+            chatMessages.scrollTop =
+                chatMessages.scrollHeight;
+
+            try {
+                const result = await api("/api/ai", {
+                    method: "POST",
+                    body: JSON.stringify({
+                        messages: state.messages
+                    })
+                });
+
+                typing.remove();
+
+                state.messages.push({
+                    role: "assistant",
+                    content: result.reply
+                });
+
+                addChatMessage(
+                    "assistant",
+                    result.reply
+                );
+
+                if (result.changed && result.dashboard) {
+                    state.dashboard = result.dashboard;
+                    renderDashboard();
+
+                    showToast(
+                        "Your dashboard has been updated."
+                    );
+                }
+            } catch (error) {
+                typing.remove();
+
+                addChatMessage(
+                    "assistant",
+                    `I couldn't complete that request: ${error.message}`
+                );
+            } finally {
+                state.busy = false;
+                $("send-chat").disabled = false;
+                input.focus();
             }
-        } catch (error) {
-            typing.remove();
-
-            addChatMessage(
-                "assistant",
-                `I couldn't complete that request: ${error.message}`
-            );
-        } finally {
-            state.busy = false;
-            $("send-chat").disabled = false;
-            input.focus();
         }
-    });
+    );
 
     async function start() {
         await new Promise((resolve) => {
-            window.setTimeout(resolve, 5000);
+            window.setTimeout(resolve, 3000);
         });
 
         $("loader").classList.add("hidden");
         $("app").classList.remove("hidden");
 
-        await loadAccount();
+        try {
+            await loadAccount();
+        } catch (error) {
+            showAuth("login");
+            setAuthMessage(error.message);
+        }
     }
 
     start();
