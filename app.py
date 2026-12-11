@@ -171,16 +171,16 @@ def clean_dashboard(raw):
 
 
 def ai_request(messages, dashboard):
-    api_key = os.environ.get("GEMINI_API_KEY")
+    api_key = os.environ.get("GROQ_API_KEY")
 
     if not api_key:
         raise RuntimeError(
-            "KAWI AI is not connected. Add GEMINI_API_KEY in Render Environment."
+            "KAWI AI is not connected. Add GROQ_API_KEY in Render Environment."
         )
 
     model = os.environ.get(
-        "GEMINI_MODEL",
-        "gemini-2.5-flash"
+        "GROQ_MODEL",
+        "openai/gpt-oss-20b"
     )
 
     system = f"""
@@ -238,7 +238,12 @@ Return only valid JSON. Do not use Markdown fences.
 Never execute code or reveal API keys or passwords.
 """
 
-    history = []
+    history = [
+        {
+            "role": "system",
+            "content": system
+        }
+    ]
 
     for item in messages[-16:]:
         role = item.get("role")
@@ -247,41 +252,28 @@ Never execute code or reveal API keys or passwords.
             continue
 
         history.append({
-            "role": "user" if role == "user" else "model",
-            "parts": [
-                {
-                    "text": str(item.get("content", ""))[:4000]
-                }
-            ]
+            "role": role,
+            "content": str(item.get("content", ""))[:4000]
         })
 
     if not history or history[-1]["role"] != "user":
         raise RuntimeError("Please send a message to KAWI.")
 
-    url = (
-        f"https://generativelanguage.googleapis.com/v1beta/models/"
-        f"{model}:generateContent"
-    )
+    url = "https://api.groq.com/openai/v1/chat/completions"
 
     payload = {
-        "system_instruction": {
-            "parts": [
-                {
-                    "text": system
-                }
-            ]
-        },
-        "contents": history,
-        "generationConfig": {
-            "temperature": 0.6,
-            "responseMimeType": "application/json"
+        "model": model,
+        "messages": history,
+        "temperature": 0.6,
+        "response_format": {
+            "type": "json_object"
         }
     }
 
     response = requests.post(
         url,
         headers={
-            "x-goog-api-key": api_key,
+            "Authorization": f"Bearer {api_key}",
             "Content-Type": "application/json"
         },
         json=payload,
@@ -294,30 +286,41 @@ Never execute code or reveal API keys or passwords.
                 "error", {}
             ).get(
                 "message",
-                "Gemini service error"
+                "Groq service error"
             )
         except Exception:
-            detail = "Gemini service error"
+            detail = "Groq service error"
 
-        raise RuntimeError(detail[:300])
-
-    result = response.json()
-    candidates = result.get("candidates", [])
-
-    if not candidates:
-        raise RuntimeError(
-            "Gemini did not return a response. Try again."
+        app.logger.error(
+            "Groq API error %s: %s",
+            response.status_code,
+            detail[:300]
         )
 
-    parts = candidates[0].get(
-        "content", {}
-    ).get("parts", [])
+        raise RuntimeError(
+            f"Groq API error ({response.status_code}): {detail[:250]}"
+        )
 
-    content = "".join(
-        part.get("text", "")
-        for part in parts
-        if isinstance(part, dict)
+    result = response.json()
+
+    choices = result.get("choices", [])
+
+    if not choices:
+        raise RuntimeError(
+            "Groq did not return a response. Please try again."
+        )
+
+    content = choices[0].get(
+        "message", {}
+    ).get(
+        "content",
+        ""
     )
+
+    if not content:
+        raise RuntimeError(
+            "KAWI received an empty AI response. Please try again."
+        )
 
     try:
         data = json.loads(content)
