@@ -1,6 +1,6 @@
 
 import os
-import reh
+import re
 import json
 import uuid
 import base64
@@ -72,8 +72,6 @@ class User(UserMixin, db.Model):
     verified = db.Column(db.Boolean, default=False, nullable=False)
 
     dashboard = db.Column(db.Text, default="{}", nullable=False)
-
-    # Stores the user's recent KAWI conversation.
     chat_history = db.Column(db.Text, default="[]", nullable=False)
 
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
@@ -97,14 +95,6 @@ def make_section_id(name):
 
 
 def clean_dashboard(raw):
-    """
-    Only keep sections that actually exist.
-
-    New sections have an empty widgets list.
-    No automatic Dashboard, Menu, Item or placeholder
-    sections are created.
-    """
-
     if not isinstance(raw, dict):
         raw = {}
 
@@ -207,18 +197,12 @@ def clean_dashboard(raw):
     }
 
 
-def explicit_section_command(message, dashboard, active_section_id=None):
-    """
-    Handle section creation and deletion directly.
-
-    This prevents ordinary instructions such as
-    'add 0.01 inside hello' from creating sections.
-    """
-
+def explicit_section_command(
+    message, dashboard, active_section_id=None
+):
     text_message = message.strip().rstrip(".!?")
     updated = json.loads(json.dumps(dashboard))
 
-    # Remove every section.
     remove_all = re.fullmatch(
         r"(?:please\s+)?(?:remove|delete|clear)\s+"
         r"(?:all|every)\s+sections?",
@@ -229,10 +213,8 @@ def explicit_section_command(message, dashboard, active_section_id=None):
     if remove_all:
         updated["sections"] = []
         updated["configured"] = False
-
         return updated, "All sections have been removed."
 
-    # Create a section using an explicit section name.
     named_create = re.fullmatch(
         r"(?:please\s+)?(?:add|create|make)\s+"
         r"(?:a\s+)?section\s+(?:named\s+|called\s+)?"
@@ -241,12 +223,13 @@ def explicit_section_command(message, dashboard, active_section_id=None):
         re.IGNORECASE
     )
 
-    # Short command such as "add hello".
     short_create = None
 
+    # Only "add hello" and "create hello" are short
+    # creation commands. "Make it bold" is NOT one.
     if not active_section_id:
         short_create = re.fullmatch(
-            r"(?:please\s+)?(?:add|create|make)\s+"
+            r"(?:please\s+)?(?:add|create)\s+"
             r"(?:a\s+)?([a-zA-Z][a-zA-Z0-9_-]{0,39})",
             text_message,
             re.IGNORECASE
@@ -275,10 +258,8 @@ def explicit_section_command(message, dashboard, active_section_id=None):
         })
 
         updated["configured"] = True
-
         return updated, f"{name} has been added."
 
-    # Delete one section only when clearly identified.
     named_delete = re.fullmatch(
         r"(?:please\s+)?(?:remove|delete)\s+"
         r"(?:the\s+)?(?:section\s+)?"
@@ -300,7 +281,6 @@ def explicit_section_command(message, dashboard, active_section_id=None):
 
         if len(updated["sections"]) != before:
             updated["configured"] = bool(updated["sections"])
-
             return updated, f"{name} has been removed."
 
         return updated, f"I couldn't find a section named {name}."
@@ -309,11 +289,65 @@ def explicit_section_command(message, dashboard, active_section_id=None):
 
 
 # --------------------------------------------------
+# AI RESPONSE PARSING
+# --------------------------------------------------
+
+def parse_ai_response(content):
+    """
+    Accept JSON when the model returns it, but also accept
+    ordinary text. This prevents simple replies such as
+    '4' from failing because they are not JSON.
+    """
+
+    if isinstance(content, list):
+        content = "".join(
+            str(part.get("text", ""))
+            for part in content
+            if isinstance(part, dict)
+        )
+
+    content = str(content or "").strip()
+
+    if not content:
+        raise RuntimeError("KAWI returned an empty response.")
+
+    cleaned = content
+
+    if cleaned.startswith("```"):
+        cleaned = re.sub(
+            r"^```(?:json)?\s*",
+            "",
+            cleaned,
+            flags=re.IGNORECASE
+        )
+        cleaned = re.sub(r"\s*```$", "", cleaned)
+
+    try:
+        result = json.loads(cleaned)
+
+        if isinstance(result, dict) and "reply" in result:
+            return (
+                str(result.get("reply", "How can I help?"))[:2000],
+                result.get("dashboard")
+            )
+
+    except (ValueError, TypeError):
+        pass
+
+    # Plain-text fallback: ordinary AI conversation still works.
+    return content[:2000], None
+
+
+# --------------------------------------------------
 # AI
 # --------------------------------------------------
 
-def ai_request(messages, dashboard, active_section_id=None,
-               image_data=None):
+def ai_request(
+    messages,
+    dashboard,
+    active_section_id=None,
+    image_data=None
+):
 
     api_key = os.environ.get("GROQ_API_KEY")
 
@@ -327,7 +361,8 @@ def ai_request(messages, dashboard, active_section_id=None,
     )
 
     vision_model = os.environ.get(
-        "GROQ_VISION_MODEL", "qwen/qwen3.8-27b"
+        "GROQ_VISION_MODEL",
+        "meta-llama/llama-4-scout-17b-16e-instruct"
     )
 
     latest_content = messages[-1].get("content", "")
@@ -337,7 +372,6 @@ def ai_request(messages, dashboard, active_section_id=None,
     else:
         latest_message = str(latest_content).strip()
 
-    # Handle section commands before calling the AI.
     direct_config, direct_reply = explicit_section_command(
         latest_message,
         dashboard,
@@ -367,8 +401,8 @@ CURRENTLY OPEN SECTION:
 IMPORTANT RULES:
 
 1. Respond naturally to ordinary conversation.
-2. Remember the earlier messages in the conversation.
-3. Understand follow-up instructions using the previous conversation.
+2. Remember earlier messages in the conversation.
+3. Understand follow-up instructions using previous messages.
 4. Never create a section unless the user explicitly asks.
 5. Sections are independent top-level sections.
 6. A newly created section must start completely empty.
@@ -376,22 +410,21 @@ IMPORTANT RULES:
    default widgets, or extra headings to an empty section.
 8. When editing an open section, edit only that section.
 9. Never put instructions such as "make it bold" into the section.
-10. Apply formatting instructions to the existing content.
+10. Apply formatting instructions to existing content.
 11. If the user says "make it bold", apply bold formatting
     to the relevant existing content.
 12. If the user says "add 0.01", add exactly 0.01.
-13. Preserve the existing section name and ID.
+13. Preserve existing section names and IDs.
 14. Never create a new section just because the user asks
     to add content.
 15. If no section is open and the user asks to add content,
     ask which section they mean.
 16. Do not change unrelated sections.
 17. Do not invent additional content.
-18. If an image is attached, inspect it and use it as a reference
-    for the user's request.
+18. If an image is attached, inspect it and use it as a reference.
 19. Keep the reply short and natural.
-20. Do not claim that an image was added to a section unless
-    the configuration actually contains the requested change.
+20. Do not claim an image was added unless the configuration
+    actually contains the requested change.
 
 ALLOWED THEMES:
 violet, blue, pink, green, dark, sunset.
@@ -405,15 +438,16 @@ A widget may contain:
 - "format": "italic"
 - "format": "underline"
 
-Return ONLY valid JSON.
+Return a JSON object when changing the website configuration.
 
-For ordinary conversation, return:
+For ordinary conversation, you may return normal plain text.
+You may also return:
 {{
   "reply": "Your natural response",
   "dashboard": null
 }}
 
-For a section content change, return the complete configuration:
+For a section content change, return:
 {{
   "reply": "Short confirmation",
   "dashboard": {{
@@ -445,6 +479,7 @@ Do not return Markdown fences.
     ]
 
     for item in messages[-60:]:
+
         role = item.get("role")
 
         if role not in {"user", "assistant"}:
@@ -453,8 +488,6 @@ Do not return Markdown fences.
         content = item.get("content", "")
 
         if isinstance(content, list):
-            # Only the newest image is sent as an image.
-            # Older image messages are kept as text references.
             content = "The user previously shared an image."
 
         history.append({
@@ -465,7 +498,6 @@ Do not return Markdown fences.
     if len(history) < 2 or history[-1]["role"] != "user":
         raise RuntimeError("Please send a message to KAWI.")
 
-    # Attach an image to the latest user message.
     if image_data:
         history[-1]["content"] = [
             {
@@ -491,10 +523,7 @@ Do not return Markdown fences.
         json={
             "model": selected_model,
             "messages": history,
-            "temperature": 0.3,
-            "response_format": {
-                "type": "json_object"
-            }
+            "temperature": 0.3
         },
         timeout=120
     )
@@ -503,7 +532,7 @@ Do not return Markdown fences.
         app.logger.error(
             "Groq error %s: %s",
             response.status_code,
-            response.text[:500]
+            response.text[:1000]
         )
 
         raise RuntimeError(
@@ -521,26 +550,13 @@ Do not return Markdown fences.
         "message", {}
     ).get("content", "")
 
-    try:
-        result = json.loads(content)
-    except (ValueError, TypeError):
-        raise RuntimeError(
-            "KAWI could not process that response. Please try again."
-        )
-
-    reply = str(
-        result.get("reply", "How can I help?")
-    )[:2000]
-
-    proposed_dashboard = result.get("dashboard")
+    reply, proposed_dashboard = parse_ai_response(content)
 
     if proposed_dashboard is None:
         return reply, None
 
     proposed = clean_dashboard(proposed_dashboard)
 
-    # The AI can edit the active section's content,
-    # but it cannot accidentally replace or delete other sections.
     merged = json.loads(json.dumps(dashboard))
 
     if active_section:
@@ -777,9 +793,13 @@ def ai_chat():
             isinstance(item, dict)
             and item.get("role") == "user"
         ):
-            latest_user_message = str(
-                item.get("content", "")
-            )[:4000]
+            content = item.get("content", "")
+
+            if isinstance(content, list):
+                latest_user_message = "The user sent an image."
+            else:
+                latest_user_message = str(content)[:4000]
+
             break
 
     if latest_user_message is None:
@@ -787,7 +807,6 @@ def ai_chat():
             error="Please send a message."
         ), 400
 
-    # Validate an uploaded image.
     if image_data:
 
         if not isinstance(image_data, str):
@@ -824,8 +843,6 @@ def ai_chat():
             json.loads(current_user.dashboard or "{}")
         )
 
-        # Load the saved conversation so KAWI remembers
-        # earlier instructions, including after a page reload.
         history = get_chat_history(current_user)
 
         user_message_for_history = latest_user_message
@@ -833,16 +850,13 @@ def ai_chat():
         if image_data:
             user_message_for_history += " [Image attached]"
 
-        # Add the latest message to persistent history.
         history.append({
             "role": "user",
             "content": user_message_for_history
         })
 
-        # Send the stored conversation to the AI.
         ai_messages = history[-60:]
 
-        # Attach the actual image only to this request.
         if image_data:
             ai_messages[-1] = {
                 "role": "user",
@@ -866,7 +880,6 @@ def ai_chat():
         else:
             new_dashboard = dashboard
 
-        # Save KAWI's reply as part of the conversation.
         history.append({
             "role": "assistant",
             "content": reply
@@ -941,8 +954,6 @@ with app.app_context():
 
     db.create_all()
 
-    # Add chat_history to existing accounts without
-    # deleting or recreating the existing database.
     columns = {
         column["name"]
         for column in inspect(db.engine).get_columns(
