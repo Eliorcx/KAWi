@@ -2,6 +2,7 @@
 import os
 import re
 import json
+import uuid
 from datetime import datetime, timedelta
 
 import requests
@@ -24,8 +25,7 @@ app.config["SECRET_KEY"] = os.environ.get(
     "SECRET_KEY",
     "change-this-secret-before-deploying"
 )
-
-app.config["MAX_CONTENT_LENGTH"] = 25 * 1024 * 1024
+app.config["MAX_CONTENT_LENGTH"] = 4 * 1024 * 1024
 
 db_url = os.environ.get("DATABASE_URL", "sqlite:///kawi.db")
 
@@ -56,12 +56,10 @@ class User(UserMixin, db.Model):
     email = db.Column(db.String(255), unique=True, nullable=False, index=True)
     password_hash = db.Column(db.String(255))
 
-    # Retained for existing database compatibility.
     google_sub = db.Column(db.String(255), unique=True)
     verified = db.Column(db.Boolean, default=False, nullable=False)
 
     dashboard = db.Column(db.Text, default="{}", nullable=False)
-
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
 
 
@@ -70,107 +68,177 @@ def load_user(user_id):
     return db.session.get(User, int(user_id))
 
 
+def clean_widget(item):
+    if not isinstance(item, dict):
+        return None
+
+    kind = str(item.get("type", "text")).lower()
+
+    if kind not in {"text", "stat", "link", "image"}:
+        kind = "text"
+
+    widget = {
+        "type": kind,
+        "title": str(item.get("title", ""))[:80],
+        "content": str(item.get("content", ""))[:2000]
+    }
+
+    if kind == "stat":
+        widget["value"] = str(item.get("value", ""))[:100]
+
+    if kind == "link":
+        url = str(item.get("url", ""))[:500]
+        if url.startswith(("https://", "http://")):
+            widget["url"] = url
+
+    return widget
+
+
 def clean_dashboard(raw):
     if not isinstance(raw, dict):
         raw = {}
 
-    allowed_themes = {
-        "violet", "blue", "pink", "green", "dark", "sunset"
-    }
-
+    themes = {"violet", "blue", "pink", "green", "dark", "sunset"}
     theme = raw.get("theme", "violet")
-    if theme not in allowed_themes:
+
+    if theme not in themes:
         theme = "violet"
 
-    widgets = []
+    sections = []
+    raw_sections = raw.get("sections", [])
 
-    raw_widgets = raw.get("widgets", [])
-    if not isinstance(raw_widgets, list):
-        raw_widgets = []
+    if isinstance(raw_sections, list):
+        for item in raw_sections[:30]:
+            if not isinstance(item, dict):
+                continue
 
-    for item in raw_widgets[:40]:
-        if not isinstance(item, dict):
-            continue
+            name = str(item.get("name", "")).strip()[:60]
+            if not name:
+                continue
 
-        kind = item.get("type", "text")
-        if kind not in {"text", "stat", "link", "menu", "image"}:
-            kind = "text"
+            section_id = str(item.get("id", "")).strip()[:80]
+            if not re.fullmatch(r"[a-zA-Z0-9_-]+", section_id):
+                section_id = uuid.uuid4().hex[:12]
 
-        widget = {
-            "type": kind,
-            "title": str(item.get("title", ""))[:80],
-            "content": str(item.get("content", ""))[:2000]
-        }
+            widgets = []
+            raw_widgets = item.get("widgets", [])
 
-        if kind == "link":
-            url = str(item.get("url", ""))[:500]
-            if url.startswith(("https://", "http://")):
-                widget["url"] = url
+            if isinstance(raw_widgets, list):
+                for widget in raw_widgets[:40]:
+                    cleaned = clean_widget(widget)
+                    if cleaned:
+                        widgets.append(cleaned)
 
-        if kind == "stat":
-            widget["value"] = str(item.get("value", ""))[:100]
+            sections.append({
+                "id": section_id,
+                "name": name,
+                "widgets": widgets
+            })
 
-        widgets.append(widget)
+    # Preserve older saved content by migrating it into a section.
+    if not sections:
+        old_menu = raw.get("menu", [])
+        old_widgets = raw.get("widgets", [])
 
-    menu = raw.get("menu", [])
-    if not isinstance(menu, list):
-        menu = []
+        if isinstance(old_menu, list):
+            for name in old_menu[:20]:
+                if not isinstance(name, str):
+                    continue
 
-    clean_menu = []
-    for item in menu[:20]:
-        if isinstance(item, str):
-            item = item.strip()[:40]
-            if item and item not in clean_menu:
-                clean_menu.append(item)
+                name = name.strip()[:60]
+                if name:
+                    sections.append({
+                        "id": uuid.uuid4().hex[:12],
+                        "name": name,
+                        "widgets": []
+                    })
+
+        if isinstance(old_widgets, list) and old_widgets:
+            migrated = []
+
+            for widget in old_widgets[:40]:
+                cleaned = clean_widget(widget)
+                if cleaned:
+                    migrated.append(cleaned)
+
+            if migrated:
+                sections.append({
+                    "id": uuid.uuid4().hex[:12],
+                    "name": "Dashboard",
+                    "widgets": migrated
+                })
 
     return {
-        "configured": bool(raw.get("configured", False)),
+        "configured": bool(sections),
         "title": str(raw.get("title", ""))[:80],
         "theme": theme,
-        "menu": clean_menu,
-        "widgets": widgets
+        "sections": sections
     }
 
 
-def apply_explicit_menu_command(message, dashboard):
-    """
-    Apply clear menu additions/removals without allowing the AI
-    to accidentally replace the user's existing menu.
-    """
-    text = message.strip()
-    updated = dict(dashboard)
-    menu = list(dashboard.get("menu", []))
+def find_section(dashboard, name):
+    wanted = name.strip().lower()
 
-    add_match = re.match(
-        r"^(?:please\s+)?add\s+(.+?)(?:\s+to\s+(?:the\s+)?(?:main\s+)?menu)?[.!?]*$",
+    for section in dashboard["sections"]:
+        if section["name"].lower() == wanted:
+            return section
+
+    return None
+
+
+def explicit_section_command(message, dashboard):
+    """
+    Handle straightforward add/remove section commands directly.
+    """
+    text = message.strip().rstrip(".!?").strip()
+
+    add_match = re.fullmatch(
+        r"(?:please\s+)?add\s+(?:a\s+)?(.+?)(?:\s+section)?",
         text,
         re.IGNORECASE
     )
 
-    remove_match = re.match(
-        r"^(?:please\s+)?remove\s+(.+?)(?:\s+from\s+(?:the\s+)?(?:main\s+)?menu)?[.!?]*$",
+    remove_match = re.fullmatch(
+        r"(?:please\s+)?remove\s+(?:the\s+)?(.+?)(?:\s+section)?",
         text,
         re.IGNORECASE
     )
+
+    updated = json.loads(json.dumps(dashboard))
 
     if add_match:
-        item = add_match.group(1).strip().strip("\"'")
-        if item and len(item) <= 40:
-            existing = {value.lower() for value in menu}
-            if item.lower() not in existing:
-                menu.append(item)
-            updated["menu"] = menu[:20]
-            updated["configured"] = True
-            return updated
+        name = add_match.group(1).strip().strip("\"'")[:60]
+
+        if not name:
+            return None
+
+        if not find_section(updated, name):
+            updated["sections"].append({
+                "id": uuid.uuid4().hex[:12],
+                "name": name,
+                "widgets": []
+            })
+
+        updated["configured"] = bool(updated["sections"])
+        return updated, f"{name} section added."
 
     if remove_match:
-        item = remove_match.group(1).strip().strip("\"'")
-        if item:
-            updated["menu"] = [
-                value for value in menu
-                if value.lower() != item.lower()
-            ]
-            return updated
+        name = remove_match.group(1).strip().strip("\"'")
+
+        if not name:
+            return None
+
+        before = len(updated["sections"])
+        updated["sections"] = [
+            section for section in updated["sections"]
+            if section["name"].lower() != name.lower()
+        ]
+
+        if len(updated["sections"]) == before:
+            return updated, f"I couldn't find a section named {name}."
+
+        updated["configured"] = bool(updated["sections"])
+        return updated, f"{name} section removed."
 
     return None
 
@@ -179,122 +247,103 @@ def ai_request(messages, dashboard):
     api_key = os.environ.get("GROQ_API_KEY")
 
     if not api_key:
-        raise RuntimeError(
-            "KAWI AI is not connected. Check GROQ_API_KEY in Render."
-        )
+        raise RuntimeError("KAWI AI is not connected. Check GROQ_API_KEY in Render.")
 
     model = os.environ.get("GROQ_MODEL", "openai/gpt-oss-20b")
-
     latest_message = str(messages[-1].get("content", "")).strip()
 
-    explicit_menu_change = apply_explicit_menu_command(
-        latest_message,
-        dashboard
-    )
+    explicit_change = explicit_section_command(latest_message, dashboard)
+
+    if explicit_change:
+        updated, reply = explicit_change
+        return reply, updated
 
     system = f"""
-You are KAWI, a friendly and intelligent AI assistant and personal
-website builder.
+You are KAWI, a friendly AI assistant and personal website builder.
 
-IMPORTANT: Follow the user's actual instructions. Never make your
-own design decisions when the user has already specified what they want.
+Respond naturally to ordinary conversation, questions, greetings,
+opinions, jokes and statements. Do not treat every message as a
+website-building instruction.
 
 CURRENT SAVED CONFIGURATION:
 {json.dumps(dashboard, ensure_ascii=False)}
 
-YOUR TWO RESPONSIBILITIES:
+SECTION RULES:
 
-1. NORMAL CONVERSATION
-Respond naturally to ordinary messages, questions, greetings,
-opinions, jokes and statements.
-
-For example, if the user says "I hate you", respond naturally and
-kindly. Do not treat it as a dashboard command.
-Do not return an error just because the message is emotional,
-informal, short or unusual.
-
-2. CONFIGURATION
-When the user asks you to create or change something, make the
-actual requested configuration change.
-
-STRICT CONFIGURATION RULES:
-
-- ADD means add. Never replace existing menu items when the user
-  asks to add an item.
-- REMOVE means remove only the item requested.
-- Never invent menu items, sections, headings, buttons or content.
-- Never replace the entire main menu unless the user explicitly
-  asks you to replace it.
-- Preserve all existing configuration not mentioned by the user.
-- If the user asks for Dashboard, add Dashboard.
-- If the user asks for Settings, add Settings.
-- If the user asks for Photos, add Photos.
-- Do not add any of those options unless requested.
-- The main menu is separate from dashboard content.
-- Adding a menu option does not automatically create unrelated
-  dashboard content.
+1. The website starts with no user-created sections.
+2. Only create a section when the user explicitly requests it.
+3. Every section is independent and top-level.
+4. Examples: Menu, Dashboard, Settings, Photos.
+5. Do not automatically create any section.
+6. Adding a section must not add unrelated sections.
+7. Never delete or replace existing sections unless requested.
+8. Preserve all sections and their content unless the user asks
+   to change them.
+9. When the user asks to put content inside a section, edit only
+   that section.
+10. If the target section does not exist, ask whether they want
+    it created. Do not silently create it.
+11. When the user says "add menu", create a top-level section
+    named Menu. Do not create a list of menu items.
+12. When the user says "add dashboard", create a top-level
+    section named Dashboard.
+13. When the user says "add settings", create a top-level
+    section named Settings.
 
 CONTENT RULES:
 
-- If the user asks for three lines, create exactly three separate
-  text widgets, one for each line.
-- Each requested line must be its own content block.
+- Each requested text line should be a separate text widget.
 - Do not add headings or explanations unless requested.
-- If the user says "put only this text", use only the exact text
-  they supplied.
-- Do not add titles, labels or extra words to exact-text requests.
-- Do not turn an instruction into a heading.
-- Do not display the user's instruction as content unless they
-  explicitly ask you to display those exact words.
-- If the user asks to edit one section, do not modify other sections.
+- For exact-text requests, preserve the supplied words.
+- Do not turn instructions into displayed content.
+- Do not invent buttons, links, images, or content.
+- Do not claim an image was generated when it was not.
+- Do not add content the user did not request.
 
 AVAILABLE THEMES:
 violet, blue, pink, green, dark, sunset.
 
 AVAILABLE WIDGET TYPES:
-text, stat, link, menu, image.
+text, stat, link, image.
 
-For a text widget, use:
-{{"type":"text","title":"","content":"Exact requested text"}}
+TEXT WIDGET:
+{{"type":"text","title":"","content":"Requested text"}}
 
-For multiple separate lines, use multiple text widgets.
-
-For an image widget, describe the requested image in content.
-Do not claim an image has actually been generated.
-
-RESPONSE FORMAT:
-
-Always return valid JSON in this structure:
+Return valid JSON only:
 
 {{
-  "reply": "A natural response to the user",
+  "reply": "Natural response to the user",
   "dashboard": null
 }}
 
-For a real configuration change, return the complete updated
-configuration in the dashboard field:
+For a configuration change, return the complete updated configuration:
 
 {{
-  "reply": "A short confirmation",
+  "reply": "Short confirmation",
   "dashboard": {{
     "configured": true,
     "title": "",
     "theme": "violet",
-    "menu": [],
-    "widgets": []
+    "sections": [
+      {{
+        "id": "unique-section-id",
+        "name": "Section name",
+        "widgets": []
+      }}
+    ]
   }}
 }}
 
 The dashboard field must be null for ordinary conversation.
-
-Never return Markdown fences.
-Never reveal passwords, API keys or private information.
+Never use Markdown fences.
+Never reveal secrets or private information.
 """
 
     history = [{"role": "system", "content": system}]
 
     for item in messages[-16:]:
         role = item.get("role")
+
         if role not in {"user", "assistant"}:
             continue
 
@@ -303,7 +352,7 @@ Never reveal passwords, API keys or private information.
             "content": str(item.get("content", ""))[:4000]
         })
 
-    if not history or history[-1]["role"] != "user":
+    if history[-1]["role"] != "user":
         raise RuntimeError("Please send a message to KAWI.")
 
     response = requests.post(
@@ -322,22 +371,12 @@ Never reveal passwords, API keys or private information.
     )
 
     if response.status_code >= 400:
-        try:
-            detail = response.json().get("error", {}).get(
-                "message", "Groq service error"
-            )
-        except Exception:
-            detail = "Groq service error"
-
         app.logger.error(
             "Groq API error %s: %s",
             response.status_code,
-            detail[:300]
+            response.text[:300]
         )
-
-        raise RuntimeError(
-            f"AI service error ({response.status_code}). Please try again."
-        )
+        raise RuntimeError("The AI service could not complete your request.")
 
     result = response.json()
     choices = result.get("choices", [])
@@ -347,9 +386,6 @@ Never reveal passwords, API keys or private information.
 
     content = choices[0].get("message", {}).get("content", "")
 
-    if not content:
-        raise RuntimeError("KAWI returned an empty response. Try again.")
-
     try:
         data = json.loads(content)
     except (ValueError, TypeError):
@@ -357,9 +393,6 @@ Never reveal passwords, API keys or private information.
 
     reply = str(data.get("reply", "How can I help?"))[:2000]
     new_dashboard = data.get("dashboard")
-
-    if explicit_menu_change is not None:
-        new_dashboard = explicit_menu_change
 
     if new_dashboard is not None:
         new_dashboard = clean_dashboard(new_dashboard)
@@ -441,10 +474,7 @@ def register():
     login_user(user, remember=True)
     session.permanent = True
 
-    return jsonify(
-        message="Account created successfully.",
-        username=user.username
-    )
+    return jsonify(message="Account created successfully.", username=user.username)
 
 
 @app.post("/api/login")
@@ -466,10 +496,7 @@ def login():
     login_user(user, remember=True)
     session.permanent = True
 
-    return jsonify(
-        message="Welcome back.",
-        username=user.username
-    )
+    return jsonify(message="Welcome back.", username=user.username)
 
 
 @app.post("/api/ai")
@@ -484,14 +511,14 @@ def ai_chat():
     safe_messages = []
 
     for item in messages[-16:]:
-        if (
-            isinstance(item, dict)
-            and item.get("role") in {"user", "assistant"}
-        ):
+        if isinstance(item, dict) and item.get("role") in {"user", "assistant"}:
             safe_messages.append({
                 "role": item["role"],
                 "content": str(item.get("content", ""))[:4000]
             })
+
+    if not safe_messages or safe_messages[-1]["role"] != "user":
+        return jsonify(error="Please send a message."), 400
 
     try:
         dashboard = clean_dashboard(
@@ -518,127 +545,9 @@ def ai_chat():
     except Exception:
         db.session.rollback()
         app.logger.exception("KAWI AI request failed")
-
         return jsonify(
             error="KAWI couldn't complete that request. Please try again."
         ), 503
-
-
-@app.post("/api/transcribe")
-@login_required
-def transcribe_audio():
-    api_key = os.environ.get("GROQ_API_KEY")
-
-    if not api_key:
-        return jsonify(
-            error="Voice transcription is not connected. Check the Groq API configuration."
-        ), 503
-
-    audio = request.files.get("audio")
-
-    if not audio or not audio.filename:
-        return jsonify(error="No voice recording was received."), 400
-
-    # Accept common browser recording formats.
-    allowed_extensions = {
-        "webm", "mp3", "mp4", "mpeg", "mpga",
-        "m4a", "ogg", "wav", "flac"
-    }
-
-    extension = audio.filename.rsplit(".", 1)[-1].lower() if "." in audio.filename else ""
-
-    mime_type = (audio.mimetype or "").lower().split(";")[0].strip()
-
-    mime_extensions = {
-        "audio/webm": "webm",
-        "audio/mp4": "mp4",
-        "video/mp4": "mp4",
-        "audio/mpeg": "mp3",
-        "audio/mp3": "mp3",
-        "audio/ogg": "ogg",
-        "audio/wav": "wav",
-        "audio/x-wav": "wav",
-        "audio/flac": "flac",
-        "audio/mp4a-latm": "m4a"
-    }
-
-    if extension not in allowed_extensions:
-        extension = mime_extensions.get(mime_type, "")
-
-    if not extension:
-        return jsonify(
-            error="Unsupported recording format. Please record again."
-        ), 400
-
-    audio_data = audio.read()
-
-    if not audio_data:
-        return jsonify(error="The voice recording is empty."), 400
-
-    if len(audio_data) > 25 * 1024 * 1024:
-        return jsonify(error="The recording is too large. Please record a shorter message."), 413
-
-    model = os.environ.get(
-        "GROQ_TRANSCRIPTION_MODEL",
-        "whisper-large-v3-turbo"
-    )
-
-    try:
-        response = requests.post(
-            "https://api.groq.com/openai/v1/audio/transcriptions",
-            headers={
-                "Authorization": f"Bearer {api_key}"
-            },
-            files={
-                "file": (
-                    f"recording.{extension}",
-                    audio_data,
-                    mime_type or "application/octet-stream"
-                )
-            },
-            data={
-                "model": model,
-                "response_format": "json"
-            },
-            timeout=120
-        )
-
-        if response.status_code >= 400:
-            app.logger.error(
-                "Groq transcription error %s: %s",
-                response.status_code,
-                response.text[:300]
-            )
-            return jsonify(
-                error="Voice transcription failed. Please try recording again."
-            ), 502
-
-        result = response.json()
-        transcript = str(result.get("text", "")).strip()
-
-        if not transcript:
-            return jsonify(
-                error="No speech was detected. Please try again."
-            ), 422
-
-        return jsonify(transcript=transcript)
-
-    except requests.Timeout:
-        return jsonify(
-            error="Voice transcription took too long. Please try again."
-        ), 504
-
-    except requests.RequestException:
-        app.logger.exception("Voice transcription connection failed")
-        return jsonify(
-            error="Could not connect to the voice service. Please try again."
-        ), 502
-
-    except Exception:
-        app.logger.exception("Unexpected voice transcription error")
-        return jsonify(
-            error="Voice transcription failed. Please try again."
-        ), 500
 
 
 @app.post("/api/logout")
@@ -650,9 +559,7 @@ def logout():
 
 @app.errorhandler(413)
 def request_too_large(_):
-    return jsonify(
-        error="The uploaded recording is too large. Please record a shorter message."
-    ), 413
+    return jsonify(error="The submitted request is too large."), 413
 
 
 @app.errorhandler(404)
