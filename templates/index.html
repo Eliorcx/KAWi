@@ -4,11 +4,45 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
     <meta name="theme-color" content="#100d25">
     <meta name="description" content="KAWI — Your Personal AI Space">
+
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+
     <title>KAWI — Your Personal AI Space</title>
-    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+
+    <!-- Android app manifest -->
+    <link rel="manifest" href="/static/manifest.json">
+
+    <!-- App icons -->
+    <link rel="icon" type="image/png" sizes="192x192"
+          href="/static/icons/icon-192.png">
+    <link rel="apple-touch-icon"
+          href="/static/icons/icon-192.png">
+
+    <!-- Existing stylesheet -->
+    <link rel="stylesheet"
+          href="{{ url_for('static', filename='style.css') }}">
+
+    <!-- Register KAWI service worker -->
+    <script>
+        if ("serviceWorker" in navigator) {
+            window.addEventListener("load", function () {
+                navigator.serviceWorker.register("/service-worker.js")
+                    .then(function (registration) {
+                        console.log("KAWI app is ready:", registration.scope);
+                    })
+                    .catch(function (error) {
+                        console.error("KAWI app setup failed:", error);
+                    });
+            });
+        }
+    </script>
 </head>
+
 <body>
     <div id="loader" class="loader">
         <div class="loader-logo">KAWI</div>
@@ -23,13 +57,19 @@
             <div id="login-panel">
                 <h2>Welcome back</h2>
                 <p>Sign in to continue.</p>
+
                 <form id="login-form">
                     <label for="login-username">Username</label>
-                    <input id="login-username" name="username" type="text" autocomplete="username" required>
+                    <input id="login-username" name="username"
+                           type="text" autocomplete="username" required>
+
                     <label for="login-password">Password</label>
-                    <input id="login-password" name="password" type="password" autocomplete="current-password" required>
+                    <input id="login-password" name="password"
+                           type="password" autocomplete="current-password" required>
+
                     <button type="submit" class="primary-button">Sign in</button>
                 </form>
+
                 <p class="auth-switch">
                     Don't have an account?
                     <button type="button" id="show-register">Create account</button>
@@ -39,17 +79,27 @@
             <div id="register-panel" class="hidden">
                 <h2>Create your account</h2>
                 <p>Start your KAWI space.</p>
+
                 <form id="register-form">
                     <label for="register-username">Username</label>
-                    <input id="register-username" name="username" type="text" autocomplete="username" required>
+                    <input id="register-username" name="username"
+                           type="text" autocomplete="username" required>
+
                     <label for="register-email">Email</label>
-                    <input id="register-email" name="email" type="email" autocomplete="email" required>
+                    <input id="register-email" name="email"
+                           type="email" autocomplete="email" required>
+
                     <label for="register-password">Password</label>
-                    <input id="register-password" name="password" type="password" autocomplete="new-password" required>
+                    <input id="register-password" name="password"
+                           type="password" autocomplete="new-password" required>
+
                     <label for="register-confirm">Confirm password</label>
-                    <input id="register-confirm" name="confirm" type="password" autocomplete="new-password" required>
+                    <input id="register-confirm" name="confirm"
+                           type="password" autocomplete="new-password" required>
+
                     <button type="submit" class="primary-button">Create account</button>
                 </form>
+
                 <p class="auth-switch">
                     Already have an account?
                     <button type="button" id="show-login">Sign in</button>
@@ -67,11 +117,14 @@
                     <span class="brand-mark">K</span>
                     <span class="brand-name">KAWI</span>
                 </button>
-                <button type="button" id="close-sidebar" class="mobile-close" aria-label="Close navigation">×</button>
+
+                <button type="button" id="close-sidebar"
+                        class="mobile-close" aria-label="Close navigation">×</button>
             </div>
 
             <button type="button" id="new-chat" class="new-chat-button">
-                <span>＋</span><span>New chat</span>
+                <span>＋</span>
+                <span>New chat</span>
             </button>
 
             <nav class="sidebar-navigation">
@@ -79,27 +132,35 @@
                     <span class="nav-icon">✦</span>
                     <span>KAWI AI</span>
                 </button>
+
                 <div id="section-navigation" class="section-navigation"></div>
             </nav>
 
             <div class="sidebar-bottom">
                 <div class="account-info">
                     <div class="account-avatar" id="account-avatar">K</div>
+
                     <div class="account-details">
                         <span id="account-name">KAWI User</span>
                         <small id="account-username"></small>
                     </div>
                 </div>
-                <button type="button" id="logout-button" class="logout-button">Log out</button>
+
+                <button type="button" id="logout-button" class="logout-button">
+                    Log out
+                </button>
             </div>
         </aside>
 
         <main class="main-content">
             <header class="topbar">
-                <button type="button" id="open-sidebar" class="mobile-menu-button" aria-label="Open navigation">☰</button>
+                <button type="button" id="open-sidebar"
+                        class="mobile-menu-button" aria-label="Open navigation">☰</button>
+
                 <div class="topbar-title">
                     <span id="page-title">KAWI</span>
                 </div>
+
                 <div class="topbar-right">
                     <span class="online-indicator"></span>
                     <span>AI Space</span>
@@ -117,18 +178,32 @@
 
                 <div class="composer-area">
                     <form id="message-form" class="message-form">
-                        <input type="file" id="image-input" accept="image/png,image/jpeg,image/webp" hidden>
-                        <button type="button" id="upload-button" class="upload-button" aria-label="Upload photo" title="Upload photo">＋</button>
-                        <textarea id="message-input" rows="1" maxlength="4000" placeholder="Message KAWI..." autocomplete="off"></textarea>
-                        <button type="submit" id="send-button" class="send-button" aria-label="Send message">↑</button>
+                        <input type="file" id="image-input"
+                               accept="image/png,image/jpeg,image/webp" hidden>
+
+                        <button type="button" id="upload-button"
+                                class="upload-button"
+                                aria-label="Upload photo" title="Upload photo">＋</button>
+
+                        <textarea id="message-input" rows="1" maxlength="4000"
+                                  placeholder="Message KAWI..."
+                                  autocomplete="off"></textarea>
+
+                        <button type="submit" id="send-button"
+                                class="send-button" aria-label="Send message">↑</button>
                     </form>
 
-                    <div id="selected-image-preview" class="selected-image-preview hidden">
+                    <div id="selected-image-preview"
+                         class="selected-image-preview hidden">
                         <img id="preview-image" src="" alt="Selected photo">
-                        <button type="button" id="remove-image" aria-label="Remove selected photo">×</button>
+
+                        <button type="button" id="remove-image"
+                                aria-label="Remove selected photo">×</button>
                     </div>
 
-                    <p class="composer-note">KAWI can make mistakes. Check important information.</p>
+                    <p class="composer-note">
+                        KAWI can make mistakes. Check important information.
+                    </p>
                 </div>
             </section>
 
@@ -136,12 +211,15 @@
                 <div class="section-header">
                     <h1 id="section-heading"></h1>
                 </div>
+
                 <div id="section-content" class="section-content"></div>
             </section>
         </main>
     </div>
 
     <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+    <!-- Existing application JavaScript -->
     <script src="{{ url_for('static', filename='app.js') }}"></script>
 </body>
 </html>
