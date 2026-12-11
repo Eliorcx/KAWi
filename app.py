@@ -25,6 +25,8 @@ app.config["SECRET_KEY"] = os.environ.get(
     "change-this-secret-before-deploying"
 )
 
+app.config["MAX_CONTENT_LENGTH"] = 25 * 1024 * 1024
+
 db_url = os.environ.get("DATABASE_URL", "sqlite:///kawi.db")
 
 if db_url.startswith("postgres://"):
@@ -522,11 +524,135 @@ def ai_chat():
         ), 503
 
 
+@app.post("/api/transcribe")
+@login_required
+def transcribe_audio():
+    api_key = os.environ.get("GROQ_API_KEY")
+
+    if not api_key:
+        return jsonify(
+            error="Voice transcription is not connected. Check the Groq API configuration."
+        ), 503
+
+    audio = request.files.get("audio")
+
+    if not audio or not audio.filename:
+        return jsonify(error="No voice recording was received."), 400
+
+    # Accept common browser recording formats.
+    allowed_extensions = {
+        "webm", "mp3", "mp4", "mpeg", "mpga",
+        "m4a", "ogg", "wav", "flac"
+    }
+
+    extension = audio.filename.rsplit(".", 1)[-1].lower() if "." in audio.filename else ""
+
+    mime_type = (audio.mimetype or "").lower().split(";")[0].strip()
+
+    mime_extensions = {
+        "audio/webm": "webm",
+        "audio/mp4": "mp4",
+        "video/mp4": "mp4",
+        "audio/mpeg": "mp3",
+        "audio/mp3": "mp3",
+        "audio/ogg": "ogg",
+        "audio/wav": "wav",
+        "audio/x-wav": "wav",
+        "audio/flac": "flac",
+        "audio/mp4a-latm": "m4a"
+    }
+
+    if extension not in allowed_extensions:
+        extension = mime_extensions.get(mime_type, "")
+
+    if not extension:
+        return jsonify(
+            error="Unsupported recording format. Please record again."
+        ), 400
+
+    audio_data = audio.read()
+
+    if not audio_data:
+        return jsonify(error="The voice recording is empty."), 400
+
+    if len(audio_data) > 25 * 1024 * 1024:
+        return jsonify(error="The recording is too large. Please record a shorter message."), 413
+
+    model = os.environ.get(
+        "GROQ_TRANSCRIPTION_MODEL",
+        "whisper-large-v3-turbo"
+    )
+
+    try:
+        response = requests.post(
+            "https://api.groq.com/openai/v1/audio/transcriptions",
+            headers={
+                "Authorization": f"Bearer {api_key}"
+            },
+            files={
+                "file": (
+                    f"recording.{extension}",
+                    audio_data,
+                    mime_type or "application/octet-stream"
+                )
+            },
+            data={
+                "model": model,
+                "response_format": "json"
+            },
+            timeout=120
+        )
+
+        if response.status_code >= 400:
+            app.logger.error(
+                "Groq transcription error %s: %s",
+                response.status_code,
+                response.text[:300]
+            )
+            return jsonify(
+                error="Voice transcription failed. Please try recording again."
+            ), 502
+
+        result = response.json()
+        transcript = str(result.get("text", "")).strip()
+
+        if not transcript:
+            return jsonify(
+                error="No speech was detected. Please try again."
+            ), 422
+
+        return jsonify(transcript=transcript)
+
+    except requests.Timeout:
+        return jsonify(
+            error="Voice transcription took too long. Please try again."
+        ), 504
+
+    except requests.RequestException:
+        app.logger.exception("Voice transcription connection failed")
+        return jsonify(
+            error="Could not connect to the voice service. Please try again."
+        ), 502
+
+    except Exception:
+        app.logger.exception("Unexpected voice transcription error")
+        return jsonify(
+            error="Voice transcription failed. Please try again."
+        ), 500
+
+
 @app.post("/api/logout")
 @login_required
 def logout():
     logout_user()
     return jsonify(message="Logged out.")
+
+
+@app.errorhandler(413)
+def request_too_large(_):
+    return jsonify(
+        error="The uploaded recording is too large. Please record a shorter message."
+    ), 413
 
 
 @app.errorhandler(404)
