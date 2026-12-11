@@ -2,26 +2,24 @@
 (() => {
     "use strict";
 
-    const $ = (id) => document.getElementById(id);
+    const $ = id => document.getElementById(id);
 
     const state = {
         user: null,
-        dashboard: null,
+        dashboard: { sections: [], theme: "violet" },
         messages: [],
         busy: false,
-        activeSection: null
+        activeSectionId: null
     };
 
     function toast(message) {
         const element = $("toast");
-        if (!element) return;
-
         element.textContent = message;
-        element.classList.add("show");
+        element.classList.add("visible");
 
         clearTimeout(toast.timer);
         toast.timer = setTimeout(() => {
-            element.classList.remove("show");
+            element.classList.remove("visible");
         }, 3000);
     }
 
@@ -47,16 +45,6 @@
         return result;
     }
 
-    function escapeHTML(value) {
-        return String(value ?? "").replace(/[&<>"']/g, character => ({
-            "&": "&amp;",
-            "<": "&lt;",
-            ">": "&gt;",
-            '"': "&quot;",
-            "'": "&#039;"
-        })[character]);
-    }
-
     function showAuth() {
         $("auth-screen").classList.remove("hidden");
         $("workspace").classList.add("hidden");
@@ -70,20 +58,17 @@
         $("logout-btn").classList.remove("hidden");
 
         $("header-user").textContent = state.user.username;
-        $("profile-name").textContent =
-            state.user.name || state.user.username;
-        $("profile-username").textContent =
-            "@" + state.user.username;
+        $("profile-name").textContent = state.user.name || state.user.username;
+        $("profile-username").textContent = "@" + state.user.username;
         $("profile-mark").textContent =
-            (state.user.name || state.user.username || "K")
-                .charAt(0).toUpperCase();
+            (state.user.name || state.user.username || "K").charAt(0).toUpperCase();
 
         renderSections();
-        showChat();
+        showChat(false);
     }
 
-    function showChat() {
-        state.activeSection = null;
+    function showChat(clearSection = true) {
+        if (clearSection) state.activeSectionId = null;
 
         $("chat-page").classList.remove("hidden");
         $("dashboard-page").classList.add("hidden");
@@ -91,20 +76,27 @@
         document.querySelectorAll(".nav-button").forEach(button => {
             button.classList.toggle(
                 "active",
-                button.dataset.page === "chat"
+                button.dataset.page === "chat" && !state.activeSectionId
             );
         });
+
+        if (state.activeSectionId) {
+            document.querySelectorAll("[data-section-id]").forEach(button => {
+                button.classList.toggle(
+                    "active",
+                    button.dataset.sectionId === state.activeSectionId
+                );
+            });
+        }
     }
 
     function showSection(sectionId) {
         const section = state.dashboard.sections.find(
             item => item.id === sectionId
         );
-
         if (!section) return;
 
-        state.activeSection = sectionId;
-
+        state.activeSectionId = sectionId;
         $("chat-page").classList.add("hidden");
         $("dashboard-page").classList.remove("hidden");
 
@@ -119,121 +111,101 @@
     }
 
     function renderSections() {
-        const sidebar = document.querySelector(".sidebar");
-        if (!sidebar) return;
+        const navigation = $("section-navigation");
+        navigation.innerHTML = "";
 
-        sidebar.querySelectorAll(".generated-nav").forEach(
-            button => button.remove()
-        );
-
-        const oldDashboardButton =
-            sidebar.querySelector('[data-page="dashboard"]');
-
-        if (oldDashboardButton) {
-            oldDashboardButton.classList.add("hidden");
-        }
-
-        const sections = Array.isArray(state.dashboard?.sections)
+        const sections = Array.isArray(state.dashboard.sections)
             ? state.dashboard.sections
             : [];
 
-        const bottom = sidebar.querySelector(".sidebar-bottom");
-
         sections.forEach(section => {
             const button = document.createElement("button");
-
             button.type = "button";
-            button.className = "nav-button generated-nav";
+            button.className = "nav-button";
             button.dataset.sectionId = section.id;
-            button.textContent = section.name;
-
-            button.addEventListener("click", () => {
-                showSection(section.id);
-            });
-
-            sidebar.insertBefore(button, bottom);
+            button.innerHTML = `<span>▦</span> ${escapeHTML(section.name)}`;
+            button.addEventListener("click", () => showSection(section.id));
+            navigation.appendChild(button);
         });
+    }
+
+    function escapeHTML(value) {
+        return String(value ?? "").replace(/[&<>"']/g, character => ({
+            "&": "&amp;",
+            "<": "&lt;",
+            ">": "&gt;",
+            '"': "&quot;",
+            "'": "&#039;"
+        })[character]);
     }
 
     function renderSection(section) {
+        $("section-title").textContent = section.name;
+
         const container = $("dashboard-content");
-
-        let html = `
-            <div class="page-heading">
-                <div>
-                    <p class="eyebrow">YOUR SECTION</p>
-                    <h1>${escapeHTML(section.name)}</h1>
-                </div>
-            </div>
-            <div class="dashboard-widgets">
-        `;
-
-        const widgets = Array.isArray(section.widgets)
-            ? section.widgets
-            : [];
+        const widgets = Array.isArray(section.widgets) ? section.widgets : [];
 
         if (!widgets.length) {
-            html += `
+            container.innerHTML = `
                 <div class="empty-dashboard">
                     <div class="empty-icon">✦</div>
                     <h2>${escapeHTML(section.name)} is empty.</h2>
-                    <p>Tell KAWI what you want to add to this section.</p>
+                    <p>Tell KAWI what you want to put in this section.</p>
+                    <button id="edit-section" class="primary-button" type="button">
+                        Edit with KAWI
+                    </button>
                 </div>
             `;
-        }
+        } else {
+            let html = `<div class="widget-grid">`;
 
-        widgets.forEach(widget => {
-            const title = escapeHTML(widget.title || "");
-            const content = escapeHTML(
-                widget.content || widget.value || ""
-            );
+            widgets.forEach(widget => {
+                const title = escapeHTML(widget.title || "");
+                const content = escapeHTML(widget.content || widget.value || "");
 
-            if (widget.type === "link" && widget.url) {
-                let safeUrl = "";
+                html += `<article class="dashboard-widget">`;
+                if (title) html += `<h3>${title}</h3>`;
 
-                try {
-                    const parsed = new URL(widget.url);
-                    if (["https:", "http:"].includes(parsed.protocol)) {
-                        safeUrl = parsed.href;
+                if (widget.type === "link" && widget.url) {
+                    let safeUrl = "";
+                    try {
+                        const parsed = new URL(widget.url);
+                        if (["http:", "https:"].includes(parsed.protocol)) {
+                            safeUrl = parsed.href;
+                        }
+                    } catch {
+                        safeUrl = "";
                     }
-                } catch {
-                    safeUrl = "";
+
+                    html += safeUrl
+                        ? `<a href="${escapeHTML(safeUrl)}" target="_blank" rel="noopener noreferrer">${content || "Open link"}</a>`
+                        : `<p>${content}</p>`;
+                } else if (widget.type === "stat") {
+                    html += `<span class="widget-stat-value">${escapeHTML(widget.value || "")}</span>`;
+                    if (content) html += `<p>${content}</p>`;
+                } else {
+                    html += `<p>${content}</p>`;
                 }
 
-                html += `
-                    <div class="dashboard-widget">
-                        ${title ? `<h3>${title}</h3>` : ""}
-                        ${safeUrl
-                            ? `<a href="${escapeHTML(safeUrl)}" target="_blank" rel="noopener noreferrer">${content || "Open link"}</a>`
-                            : `<p>${content}</p>`}
-                    </div>
-                `;
-            } else {
-                html += `
-                    <div class="dashboard-widget">
-                        ${title ? `<h3>${title}</h3>` : ""}
-                        <p>${content}</p>
-                    </div>
-                `;
-            }
+                html += `</article>`;
+            });
+
+            html += `</div>
+                <button id="edit-section" class="primary-button" type="button">
+                    Edit with KAWI
+                </button>`;
+
+            container.innerHTML = html;
+        }
+
+        $("edit-section").addEventListener("click", () => {
+            showChat(false);
+            $("chat-input").focus();
         });
-
-        html += `
-            </div>
-            <button class="secondary-button" id="section-back" type="button">
-                Back to KAWI
-            </button>
-        `;
-
-        container.innerHTML = html;
-
-        $("section-back").addEventListener("click", showChat);
     }
 
     function addMessage(role, content) {
-        const messages = $("chat-messages");
         const row = document.createElement("div");
-
         row.className = role === "user"
             ? "message-row user-row"
             : "message-row assistant-row";
@@ -248,58 +220,58 @@
         const paragraph = document.createElement("p");
         paragraph.textContent = content;
 
-        bubble.append( paragraph );
+        bubble.appendChild(paragraph);
         row.append(avatar, bubble);
-        messages.appendChild(row);
-
-        messages.scrollTop = messages.scrollHeight;
+        $("chat-messages").appendChild(row);
+        $("chat-messages").scrollTop = $("chat-messages").scrollHeight;
     }
 
-    function setBusy(value) {
-        state.busy = value;
-        $("send-chat").disabled = value;
-        $("chat-input").disabled = value;
-        $("send-chat").textContent = value ? "…" : "↑";
+    function setBusy(busy) {
+        state.busy = busy;
+        $("send-chat").disabled = busy;
+        $("chat-input").disabled = busy;
+        $("send-chat").textContent = busy ? "…" : "↑";
     }
 
     async function sendMessage(message) {
-        const text = message.trim();
+        const content = message.trim();
+        if (!content || state.busy) return;
 
-        if (!text || state.busy) return;
-
-        showChat();
-        addMessage("user", text);
-
-        state.messages.push({
-            role: "user",
-            content: text
-        });
+        addMessage("user", content);
+        state.messages.push({ role: "user", content });
 
         $("chat-input").value = "";
         setBusy(true);
 
         try {
             const result = await api("/api/ai", {
-                messages: state.messages.slice(-16)
+                messages: state.messages.slice(-16),
+                active_section_id: state.activeSectionId
             });
 
-            const reply = result.reply || "How can I help?";
-            addMessage("assistant", reply);
-
+            addMessage("assistant", result.reply || "How can I help?");
             state.messages.push({
                 role: "assistant",
-                content: reply
+                content: result.reply || "How can I help?"
             });
 
-            if (result.dashboard) {
+            if (result.changed && result.dashboard) {
                 state.dashboard = result.dashboard;
                 renderSections();
 
-                if (state.activeSection) {
-                    showSection(state.activeSection);
+                if (state.activeSectionId) {
+                    const stillExists = state.dashboard.sections.some(
+                        section => section.id === state.activeSectionId
+                    );
+
+                    if (stillExists) {
+                        showSection(state.activeSectionId);
+                    } else {
+                        state.activeSectionId = null;
+                        showChat(false);
+                    }
                 }
             }
-
         } catch (error) {
             addMessage("assistant", error.message);
             toast(error.message);
@@ -311,13 +283,10 @@
 
     function switchAuth(panel) {
         const login = panel === "login";
-
         $("login-panel").classList.toggle("hidden", !login);
         $("register-panel").classList.toggle("hidden", login);
-
         $("show-login").classList.toggle("active", login);
         $("show-register").classList.toggle("active", !login);
-
         $("auth-message").textContent = "";
     }
 
@@ -330,41 +299,41 @@
                 password: $("login-password").value
             });
 
-            await loadAccount();
             $("login-form").reset();
+            await loadAccount();
             toast("Welcome back!");
         } catch (error) {
             $("auth-message").textContent = error.message;
+            $("auth-message").className = "message error";
         }
     }
 
     async function register(event) {
         event.preventDefault();
 
-        const username = $("register-username").value.trim();
-        const email = $("register-email").value.trim();
         const password = $("register-password").value;
         const confirm = $("register-confirm").value;
 
         if (password !== confirm) {
-            $("auth-message").textContent =
-                "Your passwords do not match.";
+            $("auth-message").textContent = "Your passwords do not match.";
+            $("auth-message").className = "message error";
             return;
         }
 
         try {
             await api("/api/register", {
-                username,
-                email,
+                username: $("register-username").value.trim(),
+                email: $("register-email").value.trim(),
                 password,
                 confirm
             });
 
-            await loadAccount();
             $("register-form").reset();
+            await loadAccount();
             toast("Your KAWI account is ready.");
         } catch (error) {
             $("auth-message").textContent = error.message;
+            $("auth-message").className = "message error";
         }
     }
 
@@ -376,11 +345,17 @@
         }
 
         state.user = null;
-        state.dashboard = null;
+        state.dashboard = { sections: [], theme: "violet" };
         state.messages = [];
-        state.activeSection = null;
+        state.activeSectionId = null;
 
-        $("chat-messages").innerHTML = "";
+        $("chat-messages").innerHTML = `
+            <div class="message-row assistant-row">
+                <div class="chat-avatar">K</div>
+                <div class="chat-bubble"><p>Hi! I'm KAWI. What would you like to do today?</p></div>
+            </div>
+        `;
+
         showAuth();
     }
 
@@ -395,25 +370,19 @@
 
             state.user = result;
             state.dashboard = result.dashboard || {
-                sections: []
+                sections: [],
+                theme: "violet"
             };
 
             showWorkspace();
-
         } catch {
             showAuth();
         }
     }
 
     function bindEvents() {
-        $("show-login").addEventListener("click", () => {
-            switchAuth("login");
-        });
-
-        $("show-register").addEventListener("click", () => {
-            switchAuth("register");
-        });
-
+        $("show-login").addEventListener("click", () => switchAuth("login"));
+        $("show-register").addEventListener("click", () => switchAuth("register"));
         $("login-form").addEventListener("submit", login);
         $("register-form").addEventListener("submit", register);
         $("logout-btn").addEventListener("click", logout);
@@ -430,30 +399,28 @@
             }
         });
 
+        $("back-to-chat").addEventListener("click", () => showChat(true));
+
+        document.querySelectorAll('[data-page="chat"]').forEach(button => {
+            button.addEventListener("click", () => showChat(true));
+        });
+
         document.querySelectorAll("[data-prompt]").forEach(button => {
             button.addEventListener("click", () => {
                 sendMessage(button.dataset.prompt || "");
             });
         });
-
-        $("back-to-chat")?.addEventListener("click", showChat);
-
-        $("configure-dashboard")?.addEventListener("click", () => {
-            showChat();
-            $("chat-input").focus();
-        });
-
-        document.querySelectorAll('.nav-button[data-page="chat"]')
-            .forEach(button => button.addEventListener("click", showChat));
     }
 
     async function start() {
         bindEvents();
 
-        $("loader")?.classList.add("hidden");
-        $("app")?.classList.remove("hidden");
-
-        await loadAccount();
+        // Brief loading screen before showing the app.
+        setTimeout(() => {
+            $("loader").classList.add("hidden");
+            $("app").classList.remove("hidden");
+            loadAccount();
+        }, 700);
     }
 
     start();
