@@ -2,11 +2,11 @@
 import os
 import re
 import json
-import secrets
 import smtplib
 import ssl
 import random
 import string
+import secrets
 from datetime import datetime, timedelta
 from email.message import EmailMessage
 
@@ -29,9 +29,9 @@ app.config["SECRET_KEY"] = os.environ.get(
 db_url = os.environ.get("DATABASE_URL", "sqlite:///kawi.db")
 
 if db_url.startswith("postgres://"):
-    db_url = db_url.replace(
-        "postgres://", "postgresql+psycopg://", 1
-    )
+    db_url = db_url.replace("postgres://", "postgresql+psycopg://", 1)
+elif db_url.startswith("postgresql://"):
+    db_url = db_url.replace("postgresql://", "postgresql+psycopg://", 1)
 
 app.config["SQLALCHEMY_DATABASE_URI"] = db_url
 app.config["SQLALCHEMY_TRACK_MODIFICATIONS"] = False
@@ -104,7 +104,7 @@ def send_verification(email, code):
 
     if not all([host, user, password, sender]):
         raise RuntimeError(
-            "Email delivery is not configured yet. Add SMTP settings in Render."
+            "Email delivery is not configured. Check SMTP settings in Render."
         )
 
     msg = EmailMessage()
@@ -134,19 +134,13 @@ def send_verification(email, code):
 
 def clean_dashboard(raw):
     if not isinstance(raw, dict):
-        return {
-            "configured": False,
-            "title": "My dashboard",
-            "theme": "violet",
-            "widgets": []
-        }
+        raw = {}
 
     allowed_themes = {
         "violet", "blue", "pink", "green", "dark", "sunset"
     }
 
     theme = raw.get("theme", "violet")
-
     if theme not in allowed_themes:
         theme = "violet"
 
@@ -157,7 +151,6 @@ def clean_dashboard(raw):
             continue
 
         kind = item.get("type", "text")
-
         if kind not in {"text", "stat", "link", "menu", "image"}:
             kind = "text"
 
@@ -169,7 +162,6 @@ def clean_dashboard(raw):
 
         if kind == "link":
             url = str(item.get("url", ""))[:500]
-
             if url.startswith(("https://", "http://")):
                 widget["url"] = url
 
@@ -178,93 +170,122 @@ def clean_dashboard(raw):
 
         widgets.append(widget)
 
+    menu = raw.get("menu", [])
+    if not isinstance(menu, list):
+        menu = []
+
     return {
-        "configured": bool(raw.get("configured", True)),
+        "configured": bool(raw.get("configured", False)),
         "title": str(raw.get("title", "My dashboard"))[:80],
         "theme": theme,
         "menu": [
-            str(x)[:40]
-            for x in raw.get("menu", [])[:8]
-            if isinstance(x, str)
+            str(item)[:40]
+            for item in menu[:8]
+            if isinstance(item, str)
         ],
         "widgets": widgets
     }
 
 
 def ai_request(messages, dashboard):
-    api_key = os.environ.get("OPENAI_API_KEY")
+    api_key = os.environ.get("GEMINI_API_KEY")
 
     if not api_key:
         raise RuntimeError(
-            "KAWI AI is not connected yet. Add OPENAI_API_KEY in Render environment variables."
+            "KAWI AI is not connected. Add GEMINI_API_KEY in Render Environment."
         )
 
+    model = os.environ.get("GEMINI_MODEL", "gemini-2.5-flash")
+
     system = f"""
-You are KAWI, a friendly AI assistant inside a personal website/dashboard builder.
+You are KAWI, a friendly AI assistant inside a personal website and dashboard builder.
 
-You must answer normal questions helpfully and naturally.
+Answer normal questions helpfully and naturally.
 
-You can customize the CURRENT USER'S KAWI dashboard.
-
+You can customize the CURRENT USER'S personal KAWI dashboard.
 Each user has a separate saved dashboard.
-Never claim to change other users' dashboards.
+Never claim to change another user's dashboard.
 
-Current user's dashboard JSON:
+Current user's dashboard:
 {json.dumps(dashboard, ensure_ascii=False)}
 
-When a user asks to create, configure, add, remove, redesign,
-or change their dashboard, return ONLY a valid JSON object:
+When the user asks to create, configure, add, remove, redesign,
+or change their dashboard, return a JSON object with this structure:
 
 {{
-"reply":"short natural response",
-"dashboard":{{
-"configured":true,
-"title":"...",
-"theme":"violet|blue|pink|green|dark|sunset",
-"menu":["..."],
-"widgets":[
+  "reply": "A short natural response",
+  "dashboard": {{
+    "configured": true,
+    "title": "Dashboard title",
+    "theme": "violet",
+    "menu": ["Home", "Profile", "Settings"],
+    "widgets": [
+      {{
+        "type": "text",
+        "title": "Welcome",
+        "content": "Welcome to my dashboard"
+      }}
+    ]
+  }}
+}}
+
+Allowed themes: violet, blue, pink, green, dark, sunset.
+
+Allowed widget types: text, stat, link, menu, image.
+
+For a stat widget, include a value.
+For a link widget, include a valid http or https URL.
+For an image widget, include a description in content. Do not claim an image was generated.
+
+Preserve existing useful dashboard items unless the user asks to remove them.
+A request for a three-line menu should create menu entries.
+
+For ordinary conversation that does not request a dashboard change, return:
+
 {{
-"type":"text|stat|link|menu|image",
-"title":"...",
-"content":"...",
-"value":"...",
-"url":"https://..."
-}}
-]
-}}
+  "reply": "Your answer",
+  "dashboard": null
 }}
 
-Make requested changes while preserving existing useful items
-unless the user asks to remove them.
-
-A three-line menu request should add menu entries.
-
-For ordinary chat that does not request a dashboard change, return:
-
-{{
-"reply":"your answer",
-"dashboard":null
-}}
-
-Do not include markdown fences or extra keys.
-
-Never execute code, expose secrets, or request passwords
-or verification codes.
+Return only valid JSON. Do not use Markdown fences.
+Never execute code or reveal API keys, passwords, or verification codes.
 """
 
+    history = []
+
+    for item in messages[-16:]:
+        role = item.get("role")
+        if role not in {"user", "assistant"}:
+            continue
+
+        history.append({
+            "role": "user" if role == "user" else "model",
+            "parts": [{"text": str(item.get("content", ""))[:4000]}]
+        })
+
+    if not history or history[-1]["role"] != "user":
+        raise RuntimeError("Please send a message to KAWI.")
+
+    url = (
+        f"https://generativelanguage.googleapis.com/v1beta/models/"
+        f"{model}:generateContent"
+    )
+
     payload = {
-        "model": os.environ.get("OPENAI_MODEL", "gpt-4o-mini"),
-        "messages": [
-            {"role": "system", "content": system}
-        ] + messages[-16:],
-        "temperature": 0.6,
-        "response_format": {"type": "json_object"}
+        "system_instruction": {
+            "parts": [{"text": system}]
+        },
+        "contents": history,
+        "generationConfig": {
+            "temperature": 0.6,
+            "responseMimeType": "application/json"
+        }
     }
 
     response = requests.post(
-        "https://api.openai.com/v1/chat/completions",
+        url,
         headers={
-            "Authorization": f"Bearer {api_key}",
+            "x-goog-api-key": api_key,
             "Content-Type": "application/json"
         },
         json=payload,
@@ -275,14 +296,28 @@ or verification codes.
         try:
             detail = response.json().get(
                 "error", {}
-            ).get("message", "AI service error")
+            ).get("message", "Gemini service error")
         except Exception:
-            detail = "AI service error"
+            detail = "Gemini service error"
 
         raise RuntimeError(detail[:300])
 
-    content = response.json()["choices"][0]["message"]["content"]
-    data = json.loads(content)
+    result = response.json()
+    candidates = result.get("candidates", [])
+
+    if not candidates:
+        raise RuntimeError("Gemini did not return a response. Try again.")
+
+    parts = candidates[0].get("content", {}).get("parts", [])
+    content = "".join(
+        part.get("text", "") for part in parts
+        if isinstance(part, dict)
+    )
+
+    try:
+        data = json.loads(content)
+    except (ValueError, TypeError):
+        raise RuntimeError("KAWI received an invalid AI response. Please try again.")
 
     reply = str(data.get("reply", "How can I help?"))[:2000]
     new_dashboard = data.get("dashboard")
@@ -308,12 +343,7 @@ def me():
             json.loads(current_user.dashboard or "{}")
         )
     except Exception:
-        dashboard = {
-            "configured": False,
-            "title": "My dashboard",
-            "theme": "violet",
-            "widgets": []
-        }
+        dashboard = clean_dashboard({})
 
     return jsonify(
         authenticated=True,
@@ -330,16 +360,14 @@ def send_code():
     email = str(data.get("email", "")).strip().lower()
 
     if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email):
-        return jsonify(error="Enter a valid Gmail address."), 400
+        return jsonify(error="Enter a valid email address."), 400
 
     if User.query.filter_by(email=email).first():
         return jsonify(
             error="An account already uses this email. Please log in."
         ), 409
 
-    code = "".join(
-        secrets.choice(string.digits) for _ in range(6)
-    )
+    code = "".join(secrets.choice(string.digits) for _ in range(6))
 
     Verification.query.filter_by(email=email).delete()
 
@@ -350,7 +378,6 @@ def send_code():
             expires_at=datetime.utcnow() + timedelta(minutes=10)
         )
     )
-
     db.session.commit()
 
     try:
@@ -458,29 +485,29 @@ def login():
 
 @app.get("/auth/google")
 def google_login():
-    if "google" not in oauth._clients:
+    google = oauth.create_client("google")
+
+    if not google:
         flash(
             "Google sign-in is not configured yet. Add Google OAuth credentials in Render.",
             "error"
         )
         return redirect(url_for("home"))
 
-    redirect_uri = url_for(
-        "google_callback",
-        _external=True
-    )
-
-    return oauth.google.authorize_redirect(redirect_uri)
+    redirect_uri = url_for("google_callback", _external=True)
+    return google.authorize_redirect(redirect_uri)
 
 
 @app.get("/auth/google/callback")
 def google_callback():
-    if "google" not in oauth._clients:
+    google = oauth.create_client("google")
+
+    if not google:
         return redirect(url_for("home"))
 
     try:
-        token = oauth.google.authorize_access_token()
-        info = token.get("userinfo") or oauth.google.userinfo()
+        token = google.authorize_access_token()
+        info = token.get("userinfo") or google.userinfo()
 
         email = (info.get("email") or "").lower()
 
@@ -504,7 +531,6 @@ def google_callback():
                 verified=True,
                 dashboard=json.dumps({})
             )
-
             db.session.add(user)
             db.session.commit()
 
@@ -571,6 +597,7 @@ def ai_chat():
         )
 
     except Exception as exc:
+        app.logger.exception("KAWI AI request failed")
         return jsonify(error=str(exc)[:400]), 503
 
 
