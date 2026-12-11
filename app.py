@@ -2,36 +2,43 @@
 import os
 import re
 import json
-import smtplib
-import ssl
-import random
-import string
-import secrets
 from datetime import datetime, timedelta
-from email.message import EmailMessage
 
 import requests
-from authlib.integrations.flask_client import OAuth
-from flask import Flask, render_template, request, jsonify, session, redirect, url_for, flash
+from flask import Flask, render_template, request, jsonify, session
 from flask_sqlalchemy import SQLAlchemy
 from flask_login import (
-    LoginManager, UserMixin, login_user, logout_user,
-    login_required, current_user
+    LoginManager,
+    UserMixin,
+    login_user,
+    logout_user,
+    login_required,
+    current_user
 )
 from werkzeug.security import generate_password_hash, check_password_hash
+
 
 app = Flask(__name__)
 
 app.config["SECRET_KEY"] = os.environ.get(
-    "SECRET_KEY", "change-this-secret-before-deploying"
+    "SECRET_KEY",
+    "change-this-secret-before-deploying"
 )
 
 db_url = os.environ.get("DATABASE_URL", "sqlite:///kawi.db")
 
 if db_url.startswith("postgres://"):
-    db_url = db_url.replace("postgres://", "postgresql+psycopg://", 1)
+    db_url = db_url.replace(
+        "postgres://",
+        "postgresql+psycopg://",
+        1
+    )
 elif db_url.startswith("postgresql://"):
-    db_url = db_url.replace("postgresql://", "postgresql+psycopg://", 1)
+    db_url = db_url.replace(
+        "postgresql://",
+        "postgresql+psycopg://",
+        1
+    )
 
 app.config["SQLALCHEMY_DATABASE_URI"] = db_url
 app.config["SQLALCHEMY_TRACK_MODIFICATIONS"] = False
@@ -47,36 +54,45 @@ db = SQLAlchemy(app)
 login_manager = LoginManager(app)
 login_manager.login_view = "home"
 
-oauth = OAuth(app)
-
-if os.environ.get("GOOGLE_CLIENT_ID") and os.environ.get("GOOGLE_CLIENT_SECRET"):
-    oauth.register(
-        name="google",
-        client_id=os.environ["GOOGLE_CLIENT_ID"],
-        client_secret=os.environ["GOOGLE_CLIENT_SECRET"],
-        server_metadata_url="https://accounts.google.com/.well-known/openid-configuration",
-        client_kwargs={"scope": "openid email profile"},
-    )
-
 
 class User(UserMixin, db.Model):
     id = db.Column(db.Integer, primary_key=True)
-    name = db.Column(db.String(100), nullable=False)
-    username = db.Column(db.String(40), unique=True, nullable=False, index=True)
-    email = db.Column(db.String(255), unique=True, nullable=False, index=True)
+
+    name = db.Column(
+        db.String(100),
+        nullable=False
+    )
+
+    username = db.Column(
+        db.String(40),
+        unique=True,
+        nullable=False,
+        index=True
+    )
+
+    email = db.Column(
+        db.String(255),
+        unique=True,
+        nullable=False,
+        index=True
+    )
+
     password_hash = db.Column(db.String(255))
+
+    # Retained for compatibility with existing database records.
     google_sub = db.Column(db.String(255), unique=True)
     verified = db.Column(db.Boolean, default=False, nullable=False)
-    dashboard = db.Column(db.Text, default="{}", nullable=False)
-    created_at = db.Column(db.DateTime, default=datetime.utcnow)
 
+    dashboard = db.Column(
+        db.Text,
+        default="{}",
+        nullable=False
+    )
 
-class Verification(db.Model):
-    id = db.Column(db.Integer, primary_key=True)
-    email = db.Column(db.String(255), nullable=False, index=True)
-    code_hash = db.Column(db.String(255), nullable=False)
-    expires_at = db.Column(db.DateTime, nullable=False)
-    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+    created_at = db.Column(
+        db.DateTime,
+        default=datetime.utcnow
+    )
 
 
 @login_manager.user_loader
@@ -84,63 +100,21 @@ def load_user(user_id):
     return db.session.get(User, int(user_id))
 
 
-def make_username(name):
-    stem = re.sub(r"[^a-z0-9]", "", name.lower())[:18] or "kawiuser"
-    candidate = stem
-
-    while User.query.filter_by(username=candidate).first():
-        candidate = stem[:14] + "".join(
-            random.choices(string.digits, k=4)
-        )
-
-    return candidate
-
-
-def send_verification(email, code):
-    host = os.environ.get("SMTP_HOST")
-    user = os.environ.get("SMTP_USERNAME")
-    password = os.environ.get("SMTP_PASSWORD")
-    sender = os.environ.get("SMTP_FROM", user or "")
-
-    if not all([host, user, password, sender]):
-        raise RuntimeError(
-            "Email delivery is not configured. Check SMTP settings in Render."
-        )
-
-    msg = EmailMessage()
-    msg["Subject"] = "Your KAWI verification code"
-    msg["From"] = sender
-    msg["To"] = email
-
-    msg.set_content(
-        f"Your KAWI verification code is {code}. "
-        "It expires in 10 minutes. If you did not request this, ignore this email."
-    )
-
-    port = int(os.environ.get("SMTP_PORT", "587"))
-
-    if port == 465:
-        with smtplib.SMTP_SSL(
-            host, port, context=ssl.create_default_context()
-        ) as server:
-            server.login(user, password)
-            server.send_message(msg)
-    else:
-        with smtplib.SMTP(host, port) as server:
-            server.starttls(context=ssl.create_default_context())
-            server.login(user, password)
-            server.send_message(msg)
-
-
 def clean_dashboard(raw):
     if not isinstance(raw, dict):
         raw = {}
 
     allowed_themes = {
-        "violet", "blue", "pink", "green", "dark", "sunset"
+        "violet",
+        "blue",
+        "pink",
+        "green",
+        "dark",
+        "sunset"
     }
 
     theme = raw.get("theme", "violet")
+
     if theme not in allowed_themes:
         theme = "violet"
 
@@ -151,7 +125,14 @@ def clean_dashboard(raw):
             continue
 
         kind = item.get("type", "text")
-        if kind not in {"text", "stat", "link", "menu", "image"}:
+
+        if kind not in {
+            "text",
+            "stat",
+            "link",
+            "menu",
+            "image"
+        }:
             kind = "text"
 
         widget = {
@@ -162,6 +143,7 @@ def clean_dashboard(raw):
 
         if kind == "link":
             url = str(item.get("url", ""))[:500]
+
             if url.startswith(("https://", "http://")):
                 widget["url"] = url
 
@@ -171,6 +153,7 @@ def clean_dashboard(raw):
         widgets.append(widget)
 
     menu = raw.get("menu", [])
+
     if not isinstance(menu, list):
         menu = []
 
@@ -195,7 +178,10 @@ def ai_request(messages, dashboard):
             "KAWI AI is not connected. Add GEMINI_API_KEY in Render Environment."
         )
 
-    model = os.environ.get("GEMINI_MODEL", "gemini-2.5-flash")
+    model = os.environ.get(
+        "GEMINI_MODEL",
+        "gemini-2.5-flash"
+    )
 
     system = f"""
 You are KAWI, a friendly AI assistant inside a personal website and dashboard builder.
@@ -235,7 +221,8 @@ Allowed widget types: text, stat, link, menu, image.
 
 For a stat widget, include a value.
 For a link widget, include a valid http or https URL.
-For an image widget, include a description in content. Do not claim an image was generated.
+For an image widget, include a description in content.
+Do not claim an image was generated.
 
 Preserve existing useful dashboard items unless the user asks to remove them.
 A request for a three-line menu should create menu entries.
@@ -248,19 +235,24 @@ For ordinary conversation that does not request a dashboard change, return:
 }}
 
 Return only valid JSON. Do not use Markdown fences.
-Never execute code or reveal API keys, passwords, or verification codes.
+Never execute code or reveal API keys or passwords.
 """
 
     history = []
 
     for item in messages[-16:]:
         role = item.get("role")
+
         if role not in {"user", "assistant"}:
             continue
 
         history.append({
             "role": "user" if role == "user" else "model",
-            "parts": [{"text": str(item.get("content", ""))[:4000]}]
+            "parts": [
+                {
+                    "text": str(item.get("content", ""))[:4000]
+                }
+            ]
         })
 
     if not history or history[-1]["role"] != "user":
@@ -273,7 +265,11 @@ Never execute code or reveal API keys, passwords, or verification codes.
 
     payload = {
         "system_instruction": {
-            "parts": [{"text": system}]
+            "parts": [
+                {
+                    "text": system
+                }
+            ]
         },
         "contents": history,
         "generationConfig": {
@@ -296,7 +292,10 @@ Never execute code or reveal API keys, passwords, or verification codes.
         try:
             detail = response.json().get(
                 "error", {}
-            ).get("message", "Gemini service error")
+            ).get(
+                "message",
+                "Gemini service error"
+            )
         except Exception:
             detail = "Gemini service error"
 
@@ -306,20 +305,31 @@ Never execute code or reveal API keys, passwords, or verification codes.
     candidates = result.get("candidates", [])
 
     if not candidates:
-        raise RuntimeError("Gemini did not return a response. Try again.")
+        raise RuntimeError(
+            "Gemini did not return a response. Try again."
+        )
 
-    parts = candidates[0].get("content", {}).get("parts", [])
+    parts = candidates[0].get(
+        "content", {}
+    ).get("parts", [])
+
     content = "".join(
-        part.get("text", "") for part in parts
+        part.get("text", "")
+        for part in parts
         if isinstance(part, dict)
     )
 
     try:
         data = json.loads(content)
     except (ValueError, TypeError):
-        raise RuntimeError("KAWI received an invalid AI response. Please try again.")
+        raise RuntimeError(
+            "KAWI received an invalid AI response. Please try again."
+        )
 
-    reply = str(data.get("reply", "How can I help?"))[:2000]
+    reply = str(
+        data.get("reply", "How can I help?")
+    )[:2000]
+
     new_dashboard = data.get("dashboard")
 
     if new_dashboard is not None:
@@ -354,59 +364,38 @@ def me():
     )
 
 
-@app.post("/api/send-code")
-def send_code():
-    data = request.get_json(silent=True) or {}
-    email = str(data.get("email", "")).strip().lower()
-
-    if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email):
-        return jsonify(error="Enter a valid email address."), 400
-
-    if User.query.filter_by(email=email).first():
-        return jsonify(
-            error="An account already uses this email. Please log in."
-        ), 409
-
-    code = "".join(secrets.choice(string.digits) for _ in range(6))
-
-    Verification.query.filter_by(email=email).delete()
-
-    db.session.add(
-        Verification(
-            email=email,
-            code_hash=generate_password_hash(code),
-            expires_at=datetime.utcnow() + timedelta(minutes=10)
-        )
-    )
-    db.session.commit()
-
-    try:
-        send_verification(email, code)
-    except Exception as exc:
-        Verification.query.filter_by(email=email).delete()
-        db.session.commit()
-        return jsonify(error=str(exc)), 503
-
-    return jsonify(message="Verification code sent. Check your inbox.")
-
-
 @app.post("/api/register")
 def register():
     data = request.get_json(silent=True) or {}
 
-    name = str(data.get("name", "")).strip()
-    email = str(data.get("email", "")).strip().lower()
-    code = str(data.get("code", "")).strip()
-    password = str(data.get("password", ""))
-    confirm = str(data.get("confirm", ""))
+    username = str(
+        data.get("username", "")
+    ).strip().lower()
 
-    if len(name) < 2 or len(name) > 100:
+    email = str(
+        data.get("email", "")
+    ).strip().lower()
+
+    password = str(
+        data.get("password", "")
+    )
+
+    confirm = str(
+        data.get("confirm", "")
+    )
+
+    if not re.fullmatch(r"[a-z0-9_]{3,40}", username):
         return jsonify(
-            error="Enter a name between 2 and 100 characters."
+            error="Username must be 3–40 characters and contain only letters, numbers, or underscores."
         ), 400
 
-    if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email):
-        return jsonify(error="Enter a valid email address."), 400
+    if not re.fullmatch(
+        r"[^@\s]+@[^@\s]+\.[^@\s]+",
+        email
+    ):
+        return jsonify(
+            error="Enter a valid email address."
+        ), 400
 
     if len(password) < 8:
         return jsonify(
@@ -414,41 +403,39 @@ def register():
         ), 400
 
     if password != confirm:
-        return jsonify(error="Passwords do not match."), 400
+        return jsonify(
+            error="Passwords do not match."
+        ), 400
+
+    if User.query.filter_by(username=username).first():
+        return jsonify(
+            error="This username is already taken. Choose another one."
+        ), 409
 
     if User.query.filter_by(email=email).first():
         return jsonify(
-            error="An account already exists. Please log in."
+            error="An account already uses this email address."
         ), 409
 
-    verification = (
-        Verification.query
-        .filter_by(email=email)
-        .order_by(Verification.created_at.desc())
-        .first()
-    )
-
-    if (
-        not verification
-        or verification.expires_at < datetime.utcnow()
-        or not check_password_hash(verification.code_hash, code)
-    ):
-        return jsonify(
-            error="The verification code is incorrect or expired."
-        ), 400
-
     user = User(
-        name=name,
-        username=make_username(name),
+        name=username,
+        username=username,
         email=email,
         password_hash=generate_password_hash(password),
         verified=True,
         dashboard=json.dumps({})
     )
 
-    db.session.add(user)
-    db.session.delete(verification)
-    db.session.commit()
+    try:
+        db.session.add(user)
+        db.session.commit()
+
+    except Exception:
+        db.session.rollback()
+
+        return jsonify(
+            error="Account creation failed. Please try again."
+        ), 500
 
     login_user(user, remember=True)
     session.permanent = True
@@ -463,15 +450,25 @@ def register():
 def login():
     data = request.get_json(silent=True) or {}
 
-    username = str(data.get("username", "")).strip().lower()
-    password = str(data.get("password", ""))
+    username = str(
+        data.get("username", "")
+    ).strip().lower()
 
-    user = User.query.filter_by(username=username).first()
+    password = str(
+        data.get("password", "")
+    )
+
+    user = User.query.filter_by(
+        username=username
+    ).first()
 
     if (
         not user
         or not user.password_hash
-        or not check_password_hash(user.password_hash, password)
+        or not check_password_hash(
+            user.password_hash,
+            password
+        )
     ):
         return jsonify(
             error="Incorrect username or password."
@@ -480,84 +477,23 @@ def login():
     login_user(user, remember=True)
     session.permanent = True
 
-    return jsonify(message="Welcome back.")
-
-
-@app.get("/auth/google")
-def google_login():
-    google = oauth.create_client("google")
-
-    if not google:
-        flash(
-            "Google sign-in is not configured yet. Add Google OAuth credentials in Render.",
-            "error"
-        )
-        return redirect(url_for("home"))
-
-    redirect_uri = url_for("google_callback", _external=True)
-    return google.authorize_redirect(redirect_uri)
-
-
-@app.get("/auth/google/callback")
-def google_callback():
-    google = oauth.create_client("google")
-
-    if not google:
-        return redirect(url_for("home"))
-
-    try:
-        token = google.authorize_access_token()
-        info = token.get("userinfo") or google.userinfo()
-
-        email = (info.get("email") or "").lower()
-
-        if not email or not info.get("email_verified"):
-            flash(
-                "Google did not provide a verified email address.",
-                "error"
-            )
-            return redirect(url_for("home"))
-
-        user = User.query.filter_by(email=email).first()
-
-        if not user:
-            name = info.get("name") or email.split("@")[0]
-
-            user = User(
-                name=name[:100],
-                username=make_username(name),
-                email=email,
-                google_sub=info.get("sub"),
-                verified=True,
-                dashboard=json.dumps({})
-            )
-            db.session.add(user)
-            db.session.commit()
-
-        elif not user.google_sub and info.get("sub"):
-            user.google_sub = info.get("sub")
-            db.session.commit()
-
-        login_user(user, remember=True)
-        session.permanent = True
-
-    except Exception:
-        flash(
-            "Google sign-in could not be completed. Check OAuth settings.",
-            "error"
-        )
-
-    return redirect(url_for("home"))
+    return jsonify(
+        message="Welcome back.",
+        username=user.username
+    )
 
 
 @app.post("/api/ai")
 @login_required
 def ai_chat():
     data = request.get_json(silent=True) or {}
+
     messages = data.get("messages", [])
 
     if not isinstance(messages, list) or not messages:
-        return jsonify(error="Write a message first."), 400
+        return jsonify(
+            error="Write a message first."
+        ), 400
 
     safe_messages = []
 
@@ -568,7 +504,9 @@ def ai_chat():
         ):
             safe_messages.append({
                 "role": item["role"],
-                "content": str(item.get("content", ""))[:4000]
+                "content": str(
+                    item.get("content", "")
+                )[:4000]
             })
 
     try:
@@ -588,6 +526,7 @@ def ai_chat():
                 new_dashboard,
                 ensure_ascii=False
             )
+
             db.session.commit()
 
         return jsonify(
@@ -597,23 +536,33 @@ def ai_chat():
         )
 
     except Exception as exc:
-        app.logger.exception("KAWI AI request failed")
-        return jsonify(error=str(exc)[:400]), 503
+        app.logger.exception(
+            "KAWI AI request failed"
+        )
+
+        return jsonify(
+            error=str(exc)[:400]
+        ), 503
 
 
 @app.post("/api/logout")
 @login_required
 def logout():
     logout_user()
-    return jsonify(message="Logged out.")
+
+    return jsonify(
+        message="Logged out."
+    )
 
 
 @app.errorhandler(404)
 def not_found(_):
     if request.path.startswith("/api/"):
-        return jsonify(error="Not found"), 404
+        return jsonify(
+            error="Not found"
+        ), 404
 
-    return redirect(url_for("home"))
+    return render_template("index.html"), 404
 
 
 with app.app_context():
